@@ -1278,6 +1278,47 @@ const A = {
     o.connect(lp); lp.connect(eg); eg.connect(g);
     o.start(t); o.stop(t+3.3); vib.start(t); vib.stop(t+3.3);
   },
+  // a scream from inside the skull — long, pitch-sliding, warped; sits under the drone, never hits like a jumpscare
+  madScream(pan=0, vol=0.08){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const dur = 1.2 + Math.random()*1.4;
+    const g=this.out(pan, vol);
+    const k=16, curve=new Float32Array(256);
+    for(let j=0;j<256;j++){ const x=j/255*2-1; curve[j]=Math.tanh(k*x)/Math.tanh(k); }
+    [1, 1.007].forEach((det,i)=>{
+      const f0=this.pw(rand(170,300))*det;
+      const o=this.osc(i? 'square':'sawtooth', f0);
+      o.frequency.setValueAtTime(f0,t);
+      o.frequency.exponentialRampToValueAtTime(this.pw(f0*(2.1+Math.random()*1.3)), t+dur);   // slow rising sweep
+      const lfo=this.osc('sine', this.pw(rand(2.5,5.5),0.25));
+      const lg=n.createGain(); lg.gain.value=f0*0.09;                                          // wobble on top
+      lfo.connect(lg); lg.connect(o.frequency);
+      const sh=n.createWaveShaper(); sh.curve=curve; sh.oversample='2x';
+      const lp=n.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=this.pw(rand(800,1500)); lp.Q.value=1.1;
+      const eg=n.createGain();
+      eg.gain.setValueAtTime(0.0001,t);
+      eg.gain.exponentialRampToValueAtTime(0.55,t+0.4);
+      eg.gain.setValueAtTime(0.55,t+dur*0.65);
+      eg.gain.exponentialRampToValueAtTime(0.001,t+dur);
+      o.connect(sh); sh.connect(lp); lp.connect(eg); eg.connect(g);
+      o.start(t); o.stop(t+dur+0.05); lfo.start(t); lfo.stop(t+dur+0.05);
+    });
+  },
+  // a quick airy swish — the head moving, the world snapping back into focus
+  swish(vol=0.06){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const s=this.src();
+    const bp=n.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=this.pw(rand(700,1200)); bp.Q.value=1.2;
+    const g=this.out(0, vol);
+    const eg=n.createGain();
+    eg.gain.setValueAtTime(0.0001,t);
+    eg.gain.exponentialRampToValueAtTime(0.6,t+0.04);
+    eg.gain.exponentialRampToValueAtTime(0.001,t+0.25);
+    s.connect(bp); bp.connect(eg); eg.connect(g);
+    s.start(t); s.stop(t+0.3);
+  },
   toggle(){
     if(!this.ctx) return;
     this.muted=!this.muted;
@@ -1306,6 +1347,8 @@ let blackoutT = 0;        // brief full blackout event
 let ghostT = 0, corpseT = 0, faceFlickT = 0;
 let frightT = 0;         // near-spawn scare — the world snaps to 11/10
 let ambT = 10;           // ambient dread timer
+let shakeHeat = 0, snapCD = 0, lastShakeDir = 0, lastShakeT = 0;  // head-shake "snap out"
+let effSanity = 100;        // sanity after snap-out pullback — drives every effect
 
 function doCreepyEvent(){
   const roll = Math.random(), low = sanity < 55;
@@ -1494,6 +1537,15 @@ document.addEventListener('mousemove', e=>{
   player.pitch -= e.movementY * 0.0022;
   player.pitch = clamp(player.pitch, -1.25, 1.25);
   mouseVel += Math.abs(e.movementX) + Math.abs(e.movementY);
+  // head shake: rapid left-right reversals build heat — shaking the world back into focus
+  if(sanity < 55){
+    const dir = Math.sign(e.movementX);
+    const now = performance.now()/1000;
+    if(dir && lastShakeDir && dir !== lastShakeDir && now - lastShakeT < 0.13){
+      shakeHeat = Math.min(1, shakeHeat + 0.28);
+    }
+    if(dir){ lastShakeDir = dir; lastShakeT = now; }
+  }
 });
 
 document.getElementById('title').addEventListener('click', ()=>{
@@ -1617,31 +1669,40 @@ function update(dt, t){
       else if(calmT > 4) sanity = Math.min(100, sanity + 2.2*dt);  // the pill holds
     }
     sanity = clamp(sanity, 0, 100);
-    postMat.uniforms.uSanity.value = sanity/100;
+    // head-shake "snap out" — rapid motion temporarily pulls the world back into focus
+    if(snapCD > 0) snapCD -= dt;
+    if(shakeHeat > 0) shakeHeat = Math.max(0, shakeHeat - dt/1.1);
+    if(shakeHeat > 0.6 && snapCD <= 0){
+      sanity = Math.min(100, sanity + 2.2);        // a small reprieve — nowhere near a pill
+      snapCD = 1.6;
+      A.swish();
+    }
+    effSanity = lerp(sanity, 100, shakeHeat*0.5);  // up to 50% pullback while you're still shaking
+    postMat.uniforms.uSanity.value = effSanity/100;
     if(frightT > 0) frightT = Math.max(0, frightT - dt);
     postMat.uniforms.uFright.value = frightT;
     // the mind's rot: the world distorts, and something low keeps growing under everything
-    if(sanity < 45 && Math.random() < dt*0.4) glitch = Math.max(glitch, 0.18);
-    A.droneSet(Math.pow(1 - sanity/100, 1.25));
+    if(effSanity < 45 && Math.random() < dt*0.4) glitch = Math.max(glitch, 0.18);
+    A.droneSet(Math.pow(1 - effSanity/100, 1.25));
     // the pulse of a failing mind — a steady throb that quickens and loudens as sanity falls
-    if(sanity < 55){
+    if(effSanity < 55){
       sbT -= dt;
       if(sbT <= 0){
-        const m = 1 - sanity/100;
+        const m = 1 - effSanity/100;
         A.heartbeat(0.03 + m*0.26);
         sbT = 1.7 - m*1.25;                        // 1.7s at 55 sanity → ~0.45s racing at 0
       }
     }
     // CHAOS — sanity left unchecked: the mind breaks open and the world stops behaving
-    if(sanity < 15){
-      const c = 1 - sanity/15;
+    if(effSanity < 15){
+      const c = 1 - effSanity/15;
       frightT = Math.max(frightT, 0.55 + c*0.4);   // shader cranked hard: melt, double-vision, color sickness
       if(Math.random() < dt*(1.5 + c*4)) glitch = Math.max(glitch, 0.45 + Math.random()*0.7);
       if(Math.random() < dt*(0.5 + c*1.2)){        // random terrors stabbing out of nowhere
         const r=Math.random(), pan=rand(-0.9,0.9);
         if(r<0.35) A.staticBurst(pan);
         else if(r<0.65) A.scream(pan, 0.18 + c*0.2);
-        else if(r<0.85) A.screech();
+        else if(r<0.85) A.madScream(pan, 0.05 + c*0.08);    // the inside-skull scream, not the death screech
         else A.whisper(pan, 0.15);
       }
     }
@@ -1716,7 +1777,7 @@ function update(dt, t){
 
   // ----- camera (bodycam: slight lag, breathing sway) -----
   const bobY = (state==='playing') ? Math.sin(bobPhase)*0.045 : 0;
-  const chaos = (state==='playing' && sanity<15) ? (15-sanity)/15 : 0;   // 0→1 as sanity hits the floor
+  const chaos = (state==='playing' && effSanity<15) ? (15-effSanity)/15 : 0;   // 0→1 as sanity hits the floor
   const shake = scaring>0 ? scaring*0.25 : (glitch>0.5? glitch*0.05:0) + chaos*chaos*0.06;
   camera.position.set(
     player.x + (Math.random()-0.5)*shake,
