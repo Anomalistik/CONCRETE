@@ -397,7 +397,8 @@ function addBeacon(x,z){
 
 // ----------------------------- world -----------------------------
 const GW=13, GH=13, C=8, WH=5.2;
-let grid, floors, bfs, exitCell, exitPos, doorGroup, doorSlab, doorPos, doorOpen=false;
+let grid, floors, bfs, exitCell, exitPos, doorGroup, doorSlab, doorPos, doorLight, doorOpen=false;
+let playerField=null, playerFieldCell=null;   // BFS flow-field from the player — the figure hunts along it
 
 function genMaze(){
   grid = Array.from({length:GW},()=>new Array(GH).fill(1));
@@ -554,6 +555,9 @@ function setupExit(){
   if(horizontal==='z'){ doorGroup.position.set(px,0,pz + (found[1]>best[1] ? 0.9 : -0.9)); }
   else { doorGroup.position.set(px + (found[0]>best[0] ? 0.9 : -0.9), 0, pz); doorGroup.rotation.y = Math.PI/2; }
   worldGroup.add(doorGroup);
+  doorLight = new THREE.PointLight(0xb9d2ff, 0, 22, 1.6);      // cold light that bleeds out once the door opens
+  doorLight.position.set(px, 2.3, pz);
+  worldGroup.add(doorLight);
   addBeacon(px + d[0]*1.5, pz + d[1]*1.5);
   addBeacon(exitPos.x, exitPos.z);
 }
@@ -706,10 +710,11 @@ scene.add(figure);
 
 const fig = {
   active:false, encounters:0, vanishT:0,
-  walkPhase:0, amp:0, ampT:0, moved:0, stepT:0, mood:0, moodT:2, hiddenStepT:0.6,
+  walkPhase:0, amp:0, ampT:0, moved:0, stepT:0, mood:0, moodT:2, hiddenStepT:0.6, hiddenT:0, revealT:24, huntT:0,
   reset(dist){
     this.encounters=0; this.active=false; this.vanishT = dist;
     this.walkPhase=0; this.amp=0; this.ampT=0; this.moved=0; this.stepT=0;
+    this.revealT=24; this.huntT=0;
   }
 };
 
@@ -749,6 +754,32 @@ function placeFigureNear(minD, maxD){
   return false;
 }
 
+function revealFigure(behind=false){
+  // the rare, heavy moment: it's just there — around the corner, or behind you
+  const fwd = camForward();
+  const baseA = Math.atan2(fwd.x, fwd.z);
+  const p = new THREE.Vector3(player.x, 0, player.z);
+  for(let i=0;i<48;i++){
+    const a = baseA + (behind ? Math.PI : 0) + rand(-1.5, 1.5);
+    const r = rand(5.5, 9.0);
+    const q = new THREE.Vector3(p.x + Math.sin(a)*r, 0, p.z + Math.cos(a)*r);
+    if(!lineOfSight(p, q)) continue;
+    figure.position.copy(q);
+    figure.position.y = 0;
+    figure.scale.setScalar(0.12);            // condenses out of the dark
+    figure.visible = true;
+    figure.lookAt(p.x, 0, p.z);
+    fig.mood = 0; fig.moodT = rand(3,6);     // first it just comes at you
+    fig.ampT = 1; fig.hiddenT = 0;
+    glitch = Math.max(glitch, 0.6);
+    A.whisper(A.panFrom(figure.position), 0.16);
+    A.thump(A.panFrom(figure.position), 0.4, 90, 26);
+    updateHUD();
+    return true;
+  }
+  return false;
+}
+
 function checkFright(){
   // it spawned right in front of you — the world snaps to 11/10 for a moment
   const d = Math.hypot(figure.position.x-camera.position.x, figure.position.z-camera.position.z);
@@ -773,7 +804,7 @@ function figureStare(dt, lookDir){
   stareT = facing ? stareT + dt : 0;
   if(stareT > 4.2){
     stareT = 0;
-    figure.visible=false; fig.active=false;
+    figure.visible=false; fig.active=false; fig.vanishT = rand(7,13);   // you shake it off — it loses you for a while
     glitch = Math.max(glitch, 0.7);
     A.whisper(1.0, 0.16);
     heartbeatBoost = 1;
@@ -1908,6 +1939,12 @@ function update(dt, t){
       doorSlab.position.y += dt*1.2;
       if(Math.random()<0.1) glitch=Math.max(glitch,0.15);
     }
+    // the doorway bleeds cold light once it opens — visible from across the room
+    if(doorLight){
+      const target = doorOpen ? 10 : 0;
+      doorLight.intensity += (target - doorLight.intensity) * Math.min(1, dt*1.4);
+      if(doorOpen && doorLight.intensity > 0.5) doorLight.intensity *= 0.88 + Math.random()*0.24;   // it flickers, like it's straining
+    }
     // exit beacon: a faint, directional chime — closer means louder and more frequent
     if(doorOpen){
       beaconT -= dt;
@@ -1929,14 +1966,20 @@ function update(dt, t){
         beaconT = 1.4 + Math.random()*0.8 + Math.min(1.8, bd*0.05);
       }
     }
-    // win check
-    if(doorOpen && doorPos.distanceTo(new THREE.Vector3(player.x,0,player.z)) < 2.2){
+    // win check — stand in the exit cell
+    if(doorOpen && Math.floor(player.x/C)===exitCell[0] && Math.floor(player.z/C)===exitCell[1]){
       winGame(); return;
     }
   }
 
   // ----- figure logic -----
   if(state==='playing'){
+    // flow field from the player (rebuild only when the player steps into a new cell)
+    const pcx=Math.floor(player.x/C), pcz=Math.floor(player.z/C);
+    if(playerFieldCell!==pcx+','+pcz){
+      playerField = bfsDist(pcx, pcz);
+      playerFieldCell = pcx+','+pcz;
+    }
     updateFigureAnim(dt, t);
     if(!fig.active){
       fig.vanishT -= dt;
@@ -1944,6 +1987,8 @@ function update(dt, t){
         if(placeFigureNear(Math.max(7 - fig.encounters*0.3, 4.5), 14)){
           fig.active = true;
           fig.ampT = 1; fig.stepT = 0.4;
+          fig.revealT = doorOpen ? rand(12,22) : rand(24,44);
+          fig.huntT = rand(16,30);
           A.whisper(A.panFrom(figure.position), 0.1);
           glitch = Math.max(glitch, 0.35);
           checkFright();
@@ -1985,25 +2030,61 @@ function update(dt, t){
           if(d < 1.9){ killPlayer(); return; }
         }
       } else {
-        // out of sight — but if it's close you can hear it pacing somewhere
+        // out of sight — but it is hunting you through the maze. you hear it close in before you see it.
+        const fin = doorOpen ? 1 : 0;
+        const pace = clamp(0.5 + 0.5*Math.sin(t*0.35 + Math.sin(t*0.07)*2.0), 0.15, 1);
+        // step along the flow field toward the player — but only into a strictly closer cell, and stop at standoff range
+        const fx0=Math.floor(f.x/C), fz0=Math.floor(f.z/C);
+        const curD = playerField ? playerField[fx0][fz0] : -1;
+        if(d > 4.0 && curD !== -1){
+          let bx=-1, bz=-1, bd=Infinity;
+          [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
+            const nx=fx0+dx, nz=fz0+dz;
+            if(nx>=0&&nx<GW&&nz>=0&&nz<GH && grid[nx][nz]===0){
+              const dv=playerField[nx][nz];
+              if(dv!==-1 && dv<bd){ bd=dv; bx=nx; bz=nz; }
+            }
+          });
+          if(bx!==-1 && bd < curD){
+            const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
+            const sp=(0.5+fig.encounters*0.05)*(0.3+pace*0.85)*(1+fin*0.3)*dt;
+            f.x += dx/len*Math.min(sp, len*0.98);
+            f.z += dz/len*Math.min(sp, len*0.98);
+            fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
+          }
+        }
+        // breathing footsteps, panned, growing as it closes
         fig.hiddenStepT -= dt;
         if(fig.hiddenStepT <= 0){
-          const pace = 0.5 + 0.5*Math.sin(t*0.4);
-          fig.hiddenStepT = lerp(1.15, 0.5, pace) * (doorOpen ? 0.7 : 1);
-          if(d > 2.2) A.fstep(A.panFrom(f), clamp(1.5 - d/13, 0.03, 0.2));
+          fig.hiddenStepT = lerp(1.15, 0.5, pace) * (doorOpen ? 0.72 : 1);
+          if(d > 2.0) A.fstep(A.panFrom(f), clamp(1.7 - d/10, 0.03, 0.28));
         }
-        // teleport closer (the classic) — more often once the door is open
-        if(d > 7 || Math.random() < 0.002 * (doorOpen ? 2.4 : 1)){
+        // the rare heavy moment — it is just around the corner, or behind you
+        fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1);
+        if(fig.revealT <= 0){
+          if(revealFigure(Math.random()<0.45)){
+            fig.encounters++;
+            fig.revealT = doorOpen ? rand(14,26) : rand(26,48);
+          } else {
+            fig.revealT = rand(5,10);
+          }
+        }
+        // the classic — if it truly loses your trail, it re-condenses a little closer
+        if(d > 10 && Math.random() < 0.001 * (doorOpen ? 2.0 : 1)){
           figure.visible = false;
-          if(placeFigureNear(Math.max(5 - fig.encounters*0.35, 3.2), Math.max(6 - fig.encounters*0.3, 4))){
+          if(placeFigureNear(Math.max(5 - fig.encounters*0.3, 3.8), Math.max(6 - fig.encounters*0.3, 4.4))){
             fig.encounters++;
             fig.ampT = 1;
-            A.whisper(A.panFrom(figure.position), 0.12);
-            glitch = Math.max(glitch, 0.5);
-            if(Math.random() < 0.2) checkFright();        // rarely — right in your face
+            A.whisper(A.panFrom(figure.position), 0.1);
+            glitch = Math.max(glitch, 0.4);
           } else {
             fig.active=false; fig.vanishT=6;
           }
+        }
+        // it can't hold the hunt forever — it peels off and re-condenses elsewhere
+        fig.huntT -= dt;
+        if(fig.huntT <= 0){
+          figure.visible=false; fig.active=false; fig.vanishT = rand(5,10);
         }
       }
       // face the player
