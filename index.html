@@ -740,7 +740,7 @@ function checkFright(){
   glitch = Math.max(glitch, 0.9);
   heartbeatBoost = 1;
   sanity = Math.max(0, sanity - 6);
-  A.screech();
+  A.madScream(0, 0.22);          // the inside voice — the death shriek stays reserved for death
   A.thump(0, 0.55, 100, 28);
   A.staticBurst(0);
   updateHUD();
@@ -1319,6 +1319,21 @@ const A = {
     s.connect(bp); bp.connect(eg); eg.connect(g);
     s.start(t); s.stop(t+0.3);
   },
+  // exit beacon: a faint, clear chime you can triangulate by ear once the door opens
+  beacon(pan=0, vol=0.05){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const g=this.out(pan, vol);
+    [740, 1110].forEach((f,i)=>{
+      const o=this.osc('sine', this.pw(f, 0.03));
+      const eg=n.createGain();
+      eg.gain.setValueAtTime(0.0001,t);
+      eg.gain.exponentialRampToValueAtTime(i?0.4:0.8,t+0.02);
+      eg.gain.exponentialRampToValueAtTime(0.001,t+1.1);
+      o.connect(eg); eg.connect(g);
+      o.start(t); o.stop(t+1.2);
+    });
+  },
   toggle(){
     if(!this.ctx) return;
     this.muted=!this.muted;
@@ -1331,7 +1346,7 @@ let state = 'title';
 let shardsGot = 0;
 let glitch = 0, flashV = 0;
 let proximity = 0, heartbeatBoost = 0;
-let nextEventT = 8, hbT = 0, stepT = 0, bobPhase = 0, sbT = 0.9;
+let nextEventT = 8, hbT = 0, stepT = 0, bobPhase = 0, sbT = 0.9, beaconT = 2.5;
 let scaring = 0;
 let playStart = 0;
 let sayTO = null;
@@ -1844,6 +1859,7 @@ function update(dt, t){
         if(shardsGot>=6){
           doorOpen = true;
           A.door();
+          beaconT = 1.2;                       // first chime lands almost right away
           glitch=Math.max(glitch,0.5);
         } else {
           setTimeout(()=>{ if(state==='playing') A.whisper(A.panFrom(s.position), 0.12); }, rand(800,2500));
@@ -1870,6 +1886,15 @@ function update(dt, t){
     if(doorOpen && doorSlab.position.y < WH-0.6){
       doorSlab.position.y += dt*1.2;
       if(Math.random()<0.1) glitch=Math.max(glitch,0.15);
+    }
+    // exit beacon: a faint, directional chime — closer means louder and more frequent
+    if(doorOpen){
+      beaconT -= dt;
+      if(beaconT <= 0){
+        const bd = doorPos.distanceTo(new THREE.Vector3(player.x,0,player.z));
+        A.beacon(A.panFrom(doorPos), clamp(0.12 - bd*0.003, 0.04, 0.12));
+        beaconT = 1.4 + Math.random()*0.8 + Math.min(1.8, bd*0.05);
+      }
     }
     // win check
     if(doorOpen && doorPos.distanceTo(new THREE.Vector3(player.x,0,player.z)) < 2.2){
