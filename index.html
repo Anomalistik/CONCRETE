@@ -392,7 +392,7 @@ function addBeacon(x,z){
   const l = new THREE.PointLight(0xff2a1a, 0, 16, 2);
   l.position.set(x, 4.4, z);
   (worldGroup||scene).add(l);
-  beacons.push({l, phase:rand(0,9), x, z});
+  beacons.push({l, phase:rand(0,9), x, z, lit:0});
 }
 
 // ----------------------------- world -----------------------------
@@ -428,6 +428,25 @@ function genMaze(){
   const ax = 8, az = 8;
   for(let x=ax-1; x<=ax+1; x++) for(let z=az-1; z<=az+1; z++)
     if(x>0&&x<GW-1&&z>0&&z<GH-1) grid[x][z]=0;
+}
+
+function pathToExit(fromX, fromZ){
+  // BFS route from the player's cell to the exit, following the distance field
+  const d = bfsDist(fromX, fromZ);
+  const cells = [];
+  let x = exitCell[0], z = exitCell[1], guard = 0;
+  while((x !== fromX || z !== fromZ) && guard++ < 512){
+    cells.push([x, z]);
+    let bx=-1, bz=-1, bd=Infinity;
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
+      const nx=x+dx, nz=z+dz;
+      if(nx>=0 && nx<GW && nz>=0 && nz<GH && d[nx][nz] > -1 && d[nx][nz] < bd){ bd=d[nx][nz]; bx=nx; bz=nz; }
+    });
+    if(bx===-1) return cells;
+    x=bx; z=bz;
+  }
+  cells.push([x, z]);
+  return cells;
 }
 
 function floorCells(){
@@ -687,7 +706,7 @@ scene.add(figure);
 
 const fig = {
   active:false, encounters:0, vanishT:0,
-  walkPhase:0, amp:0, ampT:0, moved:0, stepT:0,
+  walkPhase:0, amp:0, ampT:0, moved:0, stepT:0, mood:0, moodT:2, hiddenStepT:0.6,
   reset(dist){
     this.encounters=0; this.active=false; this.vanishT = dist;
     this.walkPhase=0; this.amp=0; this.ampT=0; this.moved=0; this.stepT=0;
@@ -720,7 +739,7 @@ function placeFigureNear(minD, maxD){
     const q = new THREE.Vector3(cellX(x),0,cellZ(z));
     const d = q.distanceTo(p);
     if(d<minD || d>maxD) continue;
-    if(!lineOfSight(p, q)) continue;
+    if(lineOfSight(p, q)) continue;          // always condenses around a corner — you hear it before you see it
     figure.position.copy(q);
     figure.position.y = 0;
     figure.scale.setScalar(0.12);        // it condenses out of the dark
@@ -1605,7 +1624,7 @@ function updateAudio(dt){
   // random ambient events
   if(state==='playing'){
     if(performance.now()/1000 > nextEventT){
-      nextEventT = performance.now()/1000 + rand(8,22);
+      nextEventT = performance.now()/1000 + rand(8,22) * (doorOpen ? 0.55 : 1);
       const r=Math.random();
       const pan = rand(-0.9,0.9);
       if(r<0.22) A.slam(pan);
@@ -1639,7 +1658,9 @@ function update(dt, t){
   // beacons pulse
   beacons.forEach(b=>{
     const p = (Math.sin(t*0.9 + b.phase)+1)/2;
-    b.l.intensity = 1.5 + p*p*7 + (Math.random()<0.01 ? 9 : 0);
+    let inten = 1.5 + p*p*7 + (Math.random()<0.01 ? 9 : 0);
+    if(b.lit > 0){ inten += b.lit*18; b.lit = Math.max(0, b.lit - dt); }
+    b.l.intensity = inten;
   });
 
   // flashlight
@@ -1670,7 +1691,7 @@ function update(dt, t){
   // ----- sanity -----
   if(state==='playing'){
     // drain over time, faster when the figure is close or you've seen it
-    let drain = 0.55;
+    let drain = doorOpen ? 0.78 : 0.55;            // the last push presses harder
     if(figure.visible){
       const d = Math.hypot(figure.position.x-player.x, figure.position.z-player.z);
       if(d < 9) drain += (9-d)*0.55;
@@ -1893,6 +1914,18 @@ function update(dt, t){
       if(beaconT <= 0){
         const bd = doorPos.distanceTo(new THREE.Vector3(player.x,0,player.z));
         A.beacon(A.panFrom(doorPos), clamp(0.12 - bd*0.003, 0.04, 0.12));
+        // a red ceiling beacon flares near the route to the exit — a quiet direction
+        if(beacons.length){
+          const path = pathToExit(Math.floor(player.x/C), Math.floor(player.z/C));
+          let bestB=null, bestD=Infinity;
+          for(const b of beacons){
+            for(const [cx,cz] of path){
+              const dd = Math.hypot(b.x - cellX(cx), b.z - cellZ(cz));
+              if(dd < bestD){ bestD=dd; bestB=b; }
+            }
+          }
+          if(bestB) bestB.lit = 3.2;
+        }
         beaconT = 1.4 + Math.random()*0.8 + Math.min(1.8, bd*0.05);
       }
     }
@@ -1925,14 +1958,25 @@ function update(dt, t){
       const los = lineOfSight(p, f);
       if(los){
         if(d > 3.2){
-          const sp = (0.78 + fig.encounters*0.06) * dt;
+          // its pace breathes — a lurch, a pause, a lurch — never a clean, honest chase
+          const fin = doorOpen ? 1 : 0;
+          fig.moodT -= dt;
+          if(fig.moodT <= 0){
+            fig.moodT = rand(2.0, 5.0) * (1 - fin*0.45);
+            const r = Math.random();
+            fig.mood = fin ? (r<0.5?0 : r<0.78?1 : 2) : (r<0.82?0 : 2);
+          }
+          const pace = clamp(0.5 + 0.5*Math.sin(t*(0.3 + fig.encounters*0.02) + Math.sin(t*0.07)*2.4), 0.12, 1);
+          const sp = (0.78 + fig.encounters*0.06) * (0.45 + pace*0.85) * (1 + fin*0.35) * dt;
           const dir = tmpV.subVectors(p,f).setY(0).normalize();
+          if(fig.mood===1) dir.multiplyScalar(-1);                    // it backs off — testing you
+          else if(fig.mood===2) dir.set(-dir.z, 0, dir.x);           // it circles the room
           f.addScaledVector(dir, sp);
           fig.moved += sp; fig.ampT = Math.max(fig.ampT, 1);
           fig.stepT -= dt;
           if(fig.stepT <= 0){
-            fig.stepT = rand(0.6, 0.82);
-            A.fstep(A.panFrom(f), clamp(1.5 - d/13, 0.12, 1));
+            fig.stepT = lerp(0.95, 0.42, pace) * (1 - fin*0.18);
+            A.fstep(A.panFrom(f), clamp(1.5 - d/13, 0.12, 1) * (0.45 + pace*0.55));
           }
         } else {
           // too close — hold, eyes flash
@@ -1941,15 +1985,22 @@ function update(dt, t){
           if(d < 1.9){ killPlayer(); return; }
         }
       } else {
-        // teleport closer (the classic)
-        if(d > 7 || Math.random() < 0.002){
+        // out of sight — but if it's close you can hear it pacing somewhere
+        fig.hiddenStepT -= dt;
+        if(fig.hiddenStepT <= 0){
+          const pace = 0.5 + 0.5*Math.sin(t*0.4);
+          fig.hiddenStepT = lerp(1.15, 0.5, pace) * (doorOpen ? 0.7 : 1);
+          if(d > 2.2) A.fstep(A.panFrom(f), clamp(1.5 - d/13, 0.03, 0.2));
+        }
+        // teleport closer (the classic) — more often once the door is open
+        if(d > 7 || Math.random() < 0.002 * (doorOpen ? 2.4 : 1)){
           figure.visible = false;
           if(placeFigureNear(Math.max(5 - fig.encounters*0.35, 3.2), Math.max(6 - fig.encounters*0.3, 4))){
             fig.encounters++;
             fig.ampT = 1;
             A.whisper(A.panFrom(figure.position), 0.12);
             glitch = Math.max(glitch, 0.5);
-            checkFright();
+            if(Math.random() < 0.2) checkFright();        // rarely — right in your face
           } else {
             fig.active=false; fig.vanishT=6;
           }
