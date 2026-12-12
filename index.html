@@ -35,13 +35,14 @@
   #vign{position:absolute;inset:0;pointer-events:none;
     background:radial-gradient(ellipse at center,rgba(0,0,0,0) 52%,rgba(0,0,0,.55) 100%);}
   .hidden{display:none !important;}
+  .overlay.pass{pointer-events:none;cursor:default;}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="ui">
   <div id="vign"></div>
-  <div id="hud" class="hidden">SHARDS <span class="n" id="shardN">0</span>/6 &nbsp;·&nbsp; <span id="pillHint" class="n" style="display:none">E · PILLS</span> &nbsp;·&nbsp; LAMP <span class="n" id="lampDot">●</span></div>
+  <div id="hud" class="hidden">LVL <span class="n" id="lvlN">1</span> &nbsp;·&nbsp; SHARDS <span class="n" id="shardN">0</span>/6 &nbsp;·&nbsp; <span id="pillHint" class="n" style="display:none">E · PILLS</span> &nbsp;·&nbsp; <span id="gunHint" class="n" style="display:none;color:#d8c8a0">RMB · ONE SHOT</span> &nbsp;·&nbsp; LAMP <span class="n" id="lampDot">●</span></div>
   <div id="say"></div>
   <div id="camui" class="hidden"><span class="rec"></span><span id="camts">00:00:00</span></div>
 
@@ -50,11 +51,14 @@
     <h2>A CONCRETE RITUAL</h2>
     <p>IT IS 3 A.M. YOU ARE IN THE ONLY BUILDING THAT IS STILL STANDING.<br>
        THE DOORS ARE WELDED. SOMETHING LIVES IN THE WALLS.<br>
-       FIND THE SIX FRAGMENTS. YOUR MIND WILL NOT HOLD FOR LONG —
-        THE LIGHT WILL DIE, THE WHISPERS WILL GROW, AND YOU WILL SEE THINGS THAT ARE NOT THERE.
-        FIND THE PILLS. THEY KEEP WHAT IS LEFT OF YOU TOGETHER.</p>
+       THERE IS NO EXIT — ONLY LEVELS. THE DOOR DOES NOT LEAD OUT. IT LEADS DOWN.<br>
+       FIND THE SIX FRAGMENTS TO OPEN IT. EVERY LEVEL IT IS TALLER, FASTER,
+       AND ITS EYES BURN HOTTER.<br>
+       YOUR MIND WILL NOT HOLD FOR LONG — THE LIGHT WILL DIE, THE WHISPERS WILL GROW,
+       AND YOU WILL SEE THINGS THAT ARE NOT THERE.
+       FIND THE PILLS. THEY KEEP WHAT IS LEFT OF YOU TOGETHER.</p>
     <div class="enter">— CLICK TO ENTER THE BLOCK —</div>
-    <div class="warn">HEADPHONES RECOMMENDED &nbsp;·&nbsp; SENSITIVE TO FLASHING LIGHTS &nbsp;·&nbsp; MOUSE + WASD &nbsp;·&nbsp; F LAMP — SHAKE IT WHEN IT DIES &nbsp;·&nbsp; M MUTE</div>
+    <div class="warn">HEADPHONES RECOMMENDED &nbsp;·&nbsp; SENSITIVE TO FLASHING LIGHTS &nbsp;·&nbsp; MOUSE + WASD &nbsp;·&nbsp; F LAMP — SHAKE IT WHEN IT DIES &nbsp;·&nbsp; E PILLS &nbsp;·&nbsp; RIGHT CLICK — ONE SHOT, IF YOU FIND IT &nbsp;·&nbsp; M MUTE</div>
   </div>
 
   <div id="pause" class="overlay hidden">
@@ -64,9 +68,16 @@
   </div>
 
   <div id="dead" class="overlay hidden">
-    <h1 style="font-size:52px;letter-spacing:20px;color:#b9a99a;">IT&nbsp;FOUND&nbsp;YOU</h1>
+    <h1 style="font-size:52px;letter-spacing:20px;color:#b9a99a;">IT&nbsp;TEARED&nbsp;YOU&nbsp;APART</h1>
+    <h2 id="deadStats">—</h2>
     <div class="dead">THE CONCRETE REMEMBERS EVERY ONE OF US.</div>
     <div class="enter">— CLICK TO GET BACK UP —</div>
+  </div>
+
+  <div id="levelup" class="overlay pass hidden">
+    <h1 style="font-size:56px;letter-spacing:24px;color:#d8d2c2;">LEVEL&nbsp;<span id="luN">2</span></h1>
+    <h2 id="luSub">IT FOLLOWS YOU DOWN</h2>
+    <div class="dead">DEEPER. DARKER. IT IS TALLER NOW.</div>
   </div>
 
   <div id="win" class="overlay hidden">
@@ -416,18 +427,19 @@ function genMaze(){
     grid[cx+dx][cz+dz] = 0;
     stack.push([cx+dx,cz+dz]);
   }
-  // knock through extra walls -> loops (more than 10 openings)
+  // knock through extra walls -> loops — the deeper you go, the less it is a maze
+  const cuts = Math.min(12 + (level-1)*3, 44);
   let cut = 0, guard = 0;
-  while(cut < 12 && guard++ < 500){
+  while(cut < cuts && guard++ < 1500){
     const x = irand(1,GW-2), z = irand(1,GH-2);
     if(grid[x][z] !== 1) continue;
     const h = x>0 && x<GW-1 && grid[x-1][z]===0 && grid[x+1][z]===0;
     const v = z>0 && z<GH-1 && grid[x][z-1]===0 && grid[x][z+1]===0;
     if((h&&!v)||(h&&v&&Math.random()<0.5)){ grid[x][z]=0; cut++; }
   }
-  // carve one big atrium
-  const ax = 8, az = 8;
-  for(let x=ax-1; x<=ax+1; x++) for(let z=az-1; z<=az+1; z++)
+  // carve one big atrium — it grows as you go deeper
+  const ax = 8, az = 8, ar = level >= 7 ? 2 : 1;
+  for(let x=ax-ar; x<=ax+ar; x++) for(let z=az-ar; z<=az+ar; z++)
     if(x>0&&x<GW-1&&z>0&&z<GH-1) grid[x][z]=0;
 }
 
@@ -630,6 +642,33 @@ function setupPills(){
 }
 function pillCount(){ return pills.filter(p=>!p.mesh.userData.taken).length; }
 
+// ----------------------------- the pistol (v2) ---------------------------
+// rare. one shot, one wound. the bullet is spent whether it hits or misses.
+const gunMat = new THREE.MeshLambertMaterial({color:0x2a2a2e}); ps1ify(gunMat);
+function setupGun(){
+  if(gun && worldGroup){ worldGroup.remove(gun); }
+  gun = null; gunHeld = false;
+  if(Math.random() > 0.32) return;                 // most floors it simply is not there
+  const cells = floorCells();
+  if(!cells.length) return;
+  const g = new THREE.Group();
+  const box=(w,h,d)=> new THREE.Mesh(new THREE.BoxGeometry(w,h,d), gunMat);
+  const slide  = box(0.16,0.10,0.52); slide.position.set(0,0.14,0.05); g.add(slide);
+  const frame  = box(0.13,0.12,0.34); frame.position.set(0,0.06,-0.10); g.add(frame);
+  const grip   = box(0.11,0.30,0.14); grip.position.set(0,-0.12,-0.16); grip.rotation.x=0.28; g.add(grip);
+  const barrel = box(0.05,0.05,0.10); barrel.position.set(0,0.13,0.34); g.add(barrel);
+  g.add(new THREE.PointLight(0xd8c8a0, 0.9, 4.5, 2));
+  let x = 0, z = 0, guard = 0;
+  [x,z] = cells[(Math.random()*cells.length)|0];
+  const pcx = Math.floor(player.x/C), pcz = Math.floor(player.z/C);
+  while(Math.abs(x-pcx)<3 && Math.abs(z-pcz)<3 && guard++<80){ [x,z]=cells[(Math.random()*cells.length)|0]; }
+  g.position.set(cellX(x), 0.75, cellZ(z));
+  g.rotation.y = rand(0, Math.PI*2);
+  g.userData.taken = false;
+  worldGroup.add(g);
+  gun = g;
+}
+
 // ----------------------------- the figure ------------------------
 // "the mourner" — a hunched, rag-wrapped figure with an elongated pale head
 // hung low over its chest and arms long enough to drag on the floor.
@@ -687,7 +726,12 @@ function makeFigure(){
 // procedural walk cycle + idle sway; also "condenses" in on spawn
 function updateFigureAnim(dt, t){
   const P = figure.userData.parts;
-  figure.scale.setScalar(lerp(figure.scale.x, 1, Math.min(1, dt*7)));
+  const hs = fig.heightScale;                              // v2 — per-level height (it grows deeper)
+  figure.scale.set(
+    lerp(figure.scale.x, hs,        Math.min(1, dt*7)),
+    lerp(figure.scale.y, hs*1.12,   Math.min(1, dt*7)),
+    lerp(figure.scale.z, hs,        Math.min(1, dt*7))
+  );
   fig.walkPhase += fig.moved * 3.1; fig.moved = 0;
   fig.amp  = lerp(fig.amp, fig.ampT, Math.min(1, dt*8));
   fig.ampT = Math.max(0, fig.ampT - dt*2.0);
@@ -711,12 +755,25 @@ scene.add(figure);
 const fig = {
   active:false, encounters:0, vanishT:0,
   walkPhase:0, amp:0, ampT:0, moved:0, stepT:0, mood:0, moodT:2, hiddenStepT:0.6, hiddenT:0, revealT:24, huntT:0,
+  heightScale:1,                              // v2 — it grows taller the deeper it follows
+  eyeBase:new THREE.Color(0xc9c9cc),          // v2 — eye color per level (white→yellow→red)
+  wounded:false, fleeT:0,                     // v2 — the bullet's wound: staggers, then flees
   reset(dist){
     this.encounters=0; this.active=false; this.vanishT = dist;
     this.walkPhase=0; this.amp=0; this.ampT=0; this.moved=0; this.stepT=0;
     this.revealT=24; this.huntT=0;
+    this.wounded=false; this.fleeT=0;
   }
 };
+
+// v2 — per-level look: it gets taller, and its eyes burn hotter — white → yellow → red
+function applyFigureLevel(){
+  fig.heightScale = 1 + Math.min(1.2, (level-1)*0.16);
+  const c1 = new THREE.Color(0xc9c9cc), c2 = new THREE.Color(0xd8b83a), c3 = new THREE.Color(0xb81414);
+  const tm = Math.min(1, (level-1)/8);
+  fig.eyeBase = (tm < 0.5 ? c1.clone().lerp(c2, tm*2) : c2.clone().lerp(c3, (tm-0.5)*2));
+  figure.userData.eyes[2].color.copy(fig.eyeBase);
+}
 
 function lineOfSight(a, b){
   // grid ray
@@ -1273,6 +1330,70 @@ const A = {
       sp.connect(hp); hp.connect(seg); seg.connect(sg); sp.start(tt); sp.stop(tt+0.04);
     }
   },
+  // gunshot — a hard close crack: noise snap + sub thump + ring
+  gunshot(pan=0){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const g=this.out(pan,0.9);
+    const s=this.src(); const hp=n.createBiquadFilter();
+    hp.type='highpass'; hp.frequency.value=this.pw(1400,0.15);
+    const eg=n.createGain(); eg.gain.setValueAtTime(1.4,t);
+    eg.gain.exponentialRampToValueAtTime(0.001,t+0.16);
+    s.connect(hp); hp.connect(eg); eg.connect(g); s.start(t); s.stop(t+0.2);
+    const o=this.osc('sine',this.pw(150,0.1));
+    o.frequency.exponentialRampToValueAtTime(this.pw(40,0.1),t+0.14);
+    const og=n.createGain(); og.gain.setValueAtTime(0.9,t);
+    og.gain.exponentialRampToValueAtTime(0.001,t+0.2);
+    o.connect(og); og.connect(g); o.start(t); o.stop(t+0.25);
+    const r=this.osc('square',this.pw(2300,0.2));         // the round, dying ring
+    const rg=n.createGain(); rg.gain.setValueAtTime(0.06,t+0.01);
+    rg.gain.exponentialRampToValueAtTime(0.001,t+0.34);
+    r.connect(rg); rg.connect(g); r.start(t+0.01); r.stop(t+0.36);
+  },
+  // wail — the figure wounded: a long, thin, inhuman howl that bends down
+  wail(pan=0){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const g=this.out(pan,0.24);
+    const bp=n.createBiquadFilter(); bp.type='bandpass'; bp.Q.value=4.5;
+    bp.frequency.setValueAtTime(this.pw(320,0.08),t);
+    bp.frequency.linearRampToValueAtTime(this.pw(780,0.1),t+0.5);
+    bp.frequency.exponentialRampToValueAtTime(this.pw(140,0.1),t+2.4);
+    [0,0.014].forEach((det,i)=>{
+      const o=this.osc('sawtooth', this.pw(240,0.03));
+      o.frequency.setValueAtTime(this.pw(200,0.05),t);
+      o.frequency.linearRampToValueAtTime(this.pw(430,0.06),t+0.55);
+      o.frequency.exponentialRampToValueAtTime(this.pw(70,0.08),t+2.3);
+      o.detune.value = i? 28:0;
+      const eg=n.createGain(); eg.gain.setValueAtTime(0.0001,t);
+      eg.gain.exponentialRampToValueAtTime(0.8,t+0.28);
+      eg.gain.setValueAtTime(0.8,t+1.2);
+      eg.gain.exponentialRampToValueAtTime(0.001,t+2.5);
+      o.connect(bp); bp.connect(eg); eg.connect(g);
+      o.start(t); o.stop(t+2.6);
+    });
+    const vib=this.osc('sine',this.pw(7,0.2)); const vg=n.createGain(); vg.gain.value=30;
+    vib.connect(vg);
+    const [oA,oB]=g._wails||[];
+    vib.start(t); vib.stop(t+2.6);
+  },
+  // pickupGun — cold metal settling in your hand: two dry clicks, a faint ring
+  pickupGun(){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const g=this.out(0,0.3);
+    [[0,2600],[0.07,1500]].forEach(([d,f])=>{
+      const s=this.src(); const hp=n.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=this.pw(f,0.15);
+      const eg=n.createGain(); eg.gain.setValueAtTime(0.9,t+d);
+      eg.gain.exponentialRampToValueAtTime(0.001,t+d+0.05);
+      s.connect(hp); hp.connect(eg); eg.connect(g); s.start(t+d); s.stop(t+d+0.06);
+    });
+    const o=this.osc('sine',this.pw(980,0.06));
+    const og=n.createGain(); og.gain.setValueAtTime(0.0001,t+0.08);
+    og.gain.exponentialRampToValueAtTime(0.16,t+0.11);
+    og.gain.exponentialRampToValueAtTime(0.001,t+0.75);
+    o.connect(og); og.connect(g); o.start(t+0.08); o.stop(t+0.8);
+  },
   // --- subtle ambient dread pool ---
   // a single drip of water, far away
   drip(pan=0, vol=0.03){
@@ -1415,6 +1536,18 @@ let ambT = 10;           // ambient dread timer
 let shakeHeat = 0, snapCD = 0, lastShakeDir = 0, lastShakeT = 0;  // head-shake "snap out"
 let effSanity = 100;        // sanity after snap-out pullback — drives every effect
 
+// ---- v2: endless levels, the pistol, gore ----
+let level = 1;
+let bestLevel = parseInt(localStorage.getItem('ps1h_best')||'1',10);
+if(!Number.isFinite(bestLevel) || bestLevel < 1) bestLevel = 1;
+let gun = null;             // the pistol lying in the world (one shot, one wound)
+let gunHeld = false;        // in hand, one bullet
+let gunFlashT = 0;          // muzzle flash + recoil timer
+let dying = 0;              // >0 while the torn-apart death sequence is running
+let goreParts = [];         // flesh/bone chunks in flight
+let luTO = null;            // level-up overlay auto-hide
+let deadSnap = false;       // death sequence: has the face snapped in yet?
+
 function doCreepyEvent(){
   const roll = Math.random(), low = sanity < 55;
   const cells = floorCells();
@@ -1477,6 +1610,35 @@ function say(text, dur=3.2){
   clearTimeout(sayTO);
   sayTO=setTimeout(()=>{ el.style.opacity=0; }, dur*1000);
 }
+
+// v2 — the one shot. right click. the bullet is spent whether it hits or misses.
+function fireGun(){
+  if(state!=='playing' || dying>0 || gunFlashT>0) return;
+  if(!gunHeld) return;
+  gunHeld = false;
+  gunFlashT = 0.4;
+  A.gunshot(0);
+  glitch = Math.max(glitch, 0.55);
+  flashV = Math.max(flashV, 0.8);                  // the muzzle's red bloom
+  updateHUD();
+  const fwd = camForward();
+  const fx = figure.position.x - player.x, fz = figure.position.z - player.z;
+  const d = Math.hypot(fx, fz);
+  const aim = d > 0.001 ? (fwd.x*fx + fwd.z*fz)/d : 1;
+  const hit = figure.visible && d < 26 && aim > 0.985 &&
+    lineOfSight(new THREE.Vector3(player.x,1.5,player.z),
+                new THREE.Vector3(figure.position.x,1.5,figure.position.z));
+  if(hit){
+    fig.wounded = true;                            // permanent — it never hunts the same again
+    fig.fleeT = 7.0;                               // the window: it runs, high and blind
+    figure.userData.eyes[2].color.setHex(0x050506);   // it goes dark
+    A.wail(A.panFrom(figure.position));
+    glitch = Math.max(glitch, 0.8);
+    say('IT SCREAMS ONCE — AND RUNS.', 3.2);
+  } else {
+    say('ONE SHOT. IT MAY NOT HAVE HIT.', 3.2);
+  }
+}
 function camForward(){
   const cp = Math.cos(player.pitch);
   return new THREE.Vector3(-Math.sin(player.yaw)*cp, Math.sin(player.pitch), -Math.cos(player.yaw)*cp);
@@ -1487,12 +1649,14 @@ function updateHUD(){
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('camui').classList.remove('hidden');
   document.getElementById('shardN').textContent = shardsGot;
+  document.getElementById('lvlN').textContent = level;
   document.getElementById('pillHint').style.display = pillsHeld > 0 ? 'inline' : 'none';
+  document.getElementById('gunHint').style.display = gunHeld ? 'inline' : 'none';
   document.getElementById('lampDot').classList.toggle('off', !flashOn);
 }
 
 function show(id){
-  ['title','pause','dead','win'].forEach(n=>
+  ['title','pause','dead','win','levelup'].forEach(n=>
     document.getElementById(n).classList.add('hidden'));
   if(id) document.getElementById(id).classList.remove('hidden');
 }
@@ -1509,6 +1673,7 @@ function startGame(){
   shardsGot=0; doorOpen=false; fig.reset(6); stareT=0;
   figure.visible=false; faceMesh.visible=false; scaring=0;
   flashV=0; glitch=0; proximity=0; heartbeatBoost=0;
+  dying=0; deadSnap=false; goreParts.length=0;
   beacons.length=0;
   player.x=cellX(1); player.z=cellZ(1); player.yaw=spawnYaw(); player.pitch=0;
   sanity=100; calmT=0; creepyT=12;
@@ -1520,6 +1685,8 @@ function startGame(){
   setupExit();
   setupShards();
   setupPills();
+  setupGun();
+  applyFigureLevel();
   updateHUD();
   playStart = performance.now();
   nextEventT = performance.now()/1000 + 5;
@@ -1528,6 +1695,7 @@ function startGame(){
 function respawn(){
   player.x=cellX(1); player.z=cellZ(1); player.yaw=spawnYaw(); player.pitch=0;
   figure.visible=false; fig.active=false; fig.encounters=Math.max(0,fig.encounters-3);
+  dying=0; deadSnap=false; goreParts.length=0;
   proximity=0; glitch=0;
   sanity=Math.max(sanity, 80); calmT=8;                 // a breath before it resumes
   lampBroken=false; lampTaps=0; lampAutoT=0; blackoutT=0; flashOn=true;
@@ -1550,14 +1718,90 @@ function winGame(){
   document.exitPointerLock && document.exitPointerLock();
 }
 
+// v2 — the door is not an exit. it is a stair down.
+function nextLevel(){
+  const L = level + 1;
+  level = L;
+  if(level > bestLevel){
+    bestLevel = level;
+    try{ localStorage.setItem('ps1h_best', String(bestLevel)); }catch(e){}
+  }
+  // the wound wears off down here — it is a new, taller, less forgiving thing
+  fig.reset(6);
+  fig.wounded = false; fig.fleeT = 0;
+  applyFigureLevel();
+  figure.visible = false; faceMesh.visible = false; scaring = 0;
+  deadSnap = false; dying = 0;
+  gunHeld = false;
+  flashV = 0; glitch = 0; proximity = 0; heartbeatBoost = 0;
+  beacons.length = 0;
+  sanity = Math.max(sanity, 70); calmT = 10;              // a breath of calm, then it starts again
+  creepyT = 12;
+  lampBroken = false; lampTaps = 0; lampAutoT = 0; blackoutT = 0; flashOn = true;
+  ghostT = 0; ghostMesh.visible = false;
+  corpseT = 0; corpseMesh.visible = false;
+  faceFlickT = 0; flickMesh.visible = false;
+  buildWorld();
+  setupExit();
+  setupShards();
+  setupPills();
+  setupGun();
+  player.x = cellX(1); player.z = cellZ(1); player.yaw = spawnYaw(); player.pitch = 0;
+  updateHUD();
+  document.getElementById('luN').textContent = level;
+  show('levelup');
+  document.getElementById('levelup').classList.add('pass');
+  clearTimeout(luTO);
+  luTO = setTimeout(()=>{ if(state==='playing' && level===L) show(null); }, 1700);
+}
+
+// v2 — the death is a sequence: it steps in, you come apart, then the face
+const goreGeo = new THREE.BoxGeometry(0.1, 0.07, 0.06);
+const goreMatR = new THREE.MeshLambertMaterial({color:0x5a1010}); ps1ify(goreMatR);
+const goreMatB = new THREE.MeshLambertMaterial({color:0xb4ae9f}); ps1ify(goreMatB);
+
+function spawnGore(){
+  goreParts.length = 0;
+  const n = 11 + ((Math.random()*5)|0);
+  for(let i=0;i<n;i++){
+    const m = new THREE.Mesh(goreGeo, Math.random()<0.72 ? goreMatR : goreMatB);
+    m.position.set(player.x + rand(-0.35,0.35), 1.1 + Math.random()*0.8, player.z + rand(-0.35,0.35));
+    m.scale.setScalar(0.5 + Math.random()*1.5);
+    m.rotation.set(Math.random()*3, Math.random()*3, Math.random()*3);
+    worldGroup.add(m);
+    const a = Math.random()*Math.PI*2, s = rand(1.6, 4.8);
+    goreParts.push({
+      m,
+      v: new THREE.Vector3(Math.cos(a)*s, rand(2.2, 5.6), Math.sin(a)*s),
+      r: new THREE.Vector3(rand(-10,10), rand(-10,10), rand(-10,10)),
+      life: rand(0.9, 1.5)
+    });
+  }
+}
+
 function killPlayer(){
   if(state!=='playing') return;
   state='dead';
-  scaring=1;
-  faceMesh.visible=true;
-  A.screech();
-  A.droneSet(0);                    // the drone dies with you
-  glitch=1.4; heartbeatBoost=1;
+  dying = 0;
+  deadSnap = false;
+  // it closes the last distance — you see it before you understand
+  const fp = figure.position;
+  const dx = player.x - fp.x, dz = player.z - fp.z;
+  const dl = Math.hypot(dx, dz) || 1;
+  fp.x = player.x - (dx/dl)*1.25;
+  fp.z = player.z - (dz/dl)*1.25;
+  figure.visible = true;
+  A.tear();
+  spawnGore();
+  glitch = 1.5;
+  flashV = 1;
+  heartbeatBoost = 1;
+  if(level > bestLevel){
+    bestLevel = level;
+    try{ localStorage.setItem('ps1h_best', String(bestLevel)); }catch(e){}
+  }
+  document.getElementById('deadStats').textContent =
+    `LEVEL ${level} REACHED · BEST LEVEL ${bestLevel}`;
   document.exitPointerLock && document.exitPointerLock();
 }
 
@@ -1595,6 +1839,13 @@ addEventListener('keydown', e=>{
   if(k==='m'){ A.toggle(); say(A.muted?'sound off':'sound on', 1.2); }
 });
 addEventListener('keyup', e=>{ keys[e.key.toLowerCase()]=false; });
+
+// v2 — the one shot on right click
+document.addEventListener('mousedown', e=>{
+  if(e.button !== 2) return;
+  if(state==='playing' && document.pointerLockElement===canvas) fireGun();
+});
+document.addEventListener('contextmenu', e=>{ e.preventDefault(); });
 
 document.addEventListener('mousemove', e=>{
   if(state!=='playing' || document.pointerLockElement!==canvas) return;
@@ -1655,7 +1906,7 @@ function updateAudio(dt){
   // random ambient events
   if(state==='playing'){
     if(performance.now()/1000 > nextEventT){
-      nextEventT = performance.now()/1000 + rand(8,22) * (doorOpen ? 0.55 : 1);
+      nextEventT = performance.now()/1000 + rand(8,22) * (doorOpen ? 0.55 : 1) * Math.pow(0.92, level-1);
       const r=Math.random();
       const pan = rand(-0.9,0.9);
       if(r<0.22) A.slam(pan);
@@ -1722,7 +1973,7 @@ function update(dt, t){
   // ----- sanity -----
   if(state==='playing'){
     // drain over time, faster when the figure is close or you've seen it
-    let drain = doorOpen ? 0.78 : 0.55;            // the last push presses harder
+    let drain = (doorOpen ? 0.78 : 0.55) * (1 + (level-1)*0.04);   // the deeper you go, the faster it frays
     if(figure.visible){
       const d = Math.hypot(figure.position.x-player.x, figure.position.z-player.z);
       if(d < 9) drain += (9-d)*0.55;
@@ -1934,6 +2185,19 @@ function update(dt, t){
         updateHUD();
       }
     });
+    // ----- the pistol (v2) -----
+    if(gun && !gun.userData.taken){
+      gun.rotation.y += dt*0.8;
+      const dg = Math.hypot(gun.position.x-player.x, gun.position.z-player.z);
+      if(dg < 1.4){
+        gun.userData.taken = true; gun.visible = false;
+        gunHeld = true;
+        glitch = Math.max(glitch, 0.25);
+        A.pickupGun();
+        say('ONE BULLET. IT WILL NEVER FORGET.', 3.4);
+        updateHUD();
+      }
+    }
     // door slide
     if(doorOpen && doorSlab.position.y < WH-0.6){
       doorSlab.position.y += dt*1.2;
@@ -1968,7 +2232,7 @@ function update(dt, t){
     }
     // win check — stand in the exit cell
     if(doorOpen && Math.floor(player.x/C)===exitCell[0] && Math.floor(player.z/C)===exitCell[1]){
-      winGame(); return;
+      nextLevel(); return;
     }
   }
 
@@ -1987,7 +2251,7 @@ function update(dt, t){
         if(placeFigureNear(Math.max(7 - fig.encounters*0.3, 4.5), 14)){
           fig.active = true;
           fig.ampT = 1; fig.stepT = 0.4;
-          fig.revealT = doorOpen ? rand(12,22) : rand(24,44);
+          fig.revealT = (doorOpen ? rand(12,22) : rand(24,44)) / (1 + (level-1)*0.08);
           fig.huntT = rand(16,30);
           A.whisper(A.panFrom(figure.position), 0.1);
           glitch = Math.max(glitch, 0.35);
@@ -2001,8 +2265,33 @@ function update(dt, t){
       const f = figure.position;
       const d = p.distanceTo(f);
       const los = lineOfSight(p, f);
-      if(los){
+      if(fig.fleeT > 0){
+        // the wound — it runs. for a few seconds it is faster than anything.
+        fig.fleeT -= dt;
+        const away = tmpV.subVectors(f, p).setY(0);
+        if(away.lengthSq() > 0.0001) away.normalize();
+        let bx=-1, bz=-1, bs=-Infinity;
+        [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
+          const nx=Math.floor(f.x/C)+dx, nz=Math.floor(f.z/C)+dz;
+          if(nx>=0&&nx<GW&&nz>=0&&nz<GH && grid[nx][nz]===0){
+            const s = dx*away.x + dz*away.z;
+            if(s > bs){ bs=s; bx=nx; bz=nz; }
+          }
+        });
+        if(bx!==-1 && bs > 0.3){
+          const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
+          const sp=2.7*dt;                                        // the escape window
+          f.x += dx/len*Math.min(sp, len*0.98);
+          f.z += dz/len*Math.min(sp, len*0.98);
+          fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
+        }
+        figure.userData.eyes[2].color.setHex(0x050506);           // the wound sealed its eyes
+        fig.stepT -= dt;
+        if(fig.stepT <= 0){ fig.stepT=0.32; A.fstep(A.panFrom(f), clamp(2.2-d/8, 0.2, 0.9)); }
+        if(Math.random() < 0.12) glitch=Math.max(glitch,0.2);
+      } else if(los){
         if(d > 3.2){
+          figure.userData.eyes[2].color.copy(fig.eyeBase);   // v2 — eyes settle back to their level color
           // its pace breathes — a lurch, a pause, a lurch — never a clean, honest chase
           const fin = doorOpen ? 1 : 0;
           fig.moodT -= dt;
@@ -2012,7 +2301,7 @@ function update(dt, t){
             fig.mood = fin ? (r<0.5?0 : r<0.78?1 : 2) : (r<0.82?0 : 2);
           }
           const pace = clamp(0.5 + 0.5*Math.sin(t*(0.3 + fig.encounters*0.02) + Math.sin(t*0.07)*2.4), 0.12, 1);
-          const sp = (0.78 + fig.encounters*0.06) * (0.45 + pace*0.85) * (1 + fin*0.35) * dt;
+          const sp = (0.78 + fig.encounters*0.06) * (0.45 + pace*0.85) * (1 + fin*0.35) * (fig.wounded ? 0.55 : 1) * (1 + (level-1)*0.05) * dt;
           const dir = tmpV.subVectors(p,f).setY(0).normalize();
           if(fig.mood===1) dir.multiplyScalar(-1);                    // it backs off — testing you
           else if(fig.mood===2) dir.set(-dir.z, 0, dir.x);           // it circles the room
@@ -2026,8 +2315,13 @@ function update(dt, t){
         } else {
           // too close — hold, eyes flash
           const em = figure.userData.eyes[2];
-          em.color.setHex(Math.random()<0.12 ? 0xd8d2c0 : 0x08080a);
-          if(d < 1.9){ killPlayer(); return; }
+          if(fig.wounded){
+            // wounded — it can never do it again. it only stares, dark-eyed, at what you did
+            em.color.setHex(0x050506);
+          } else {
+            em.color.setHex(Math.random()<0.12 ? 0xd8d2c0 : 0x08080a);
+            if(d < 1.9){ killPlayer(); return; }
+          }
         }
       } else {
         // out of sight — but it is hunting you through the maze. you hear it close in before you see it.
@@ -2047,7 +2341,7 @@ function update(dt, t){
           });
           if(bx!==-1 && bd < curD){
             const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
-            const sp=(0.5+fig.encounters*0.05)*(0.3+pace*0.85)*(1+fin*0.3)*dt;
+            const sp=(0.5+fig.encounters*0.05)*(0.3+pace*0.85)*(1+fin*0.3)*(fig.wounded?0.55:1)*(1+(level-1)*0.05)*dt;
             f.x += dx/len*Math.min(sp, len*0.98);
             f.z += dz/len*Math.min(sp, len*0.98);
             fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
@@ -2060,11 +2354,11 @@ function update(dt, t){
           if(d > 2.0) A.fstep(A.panFrom(f), clamp(1.7 - d/10, 0.03, 0.28));
         }
         // the rare heavy moment — it is just around the corner, or behind you
-        fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1);
+        fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1) * (fig.wounded ? 0.6 : 1);
         if(fig.revealT <= 0){
           if(revealFigure(Math.random()<0.45)){
             fig.encounters++;
-            fig.revealT = doorOpen ? rand(14,26) : rand(26,48);
+            fig.revealT = (doorOpen ? rand(14,26) : rand(26,48)) / (1 + (level-1)*0.08);
           } else {
             fig.revealT = rand(5,10);
           }
@@ -2104,6 +2398,50 @@ function update(dt, t){
       scaring = 0;
       faceMesh.visible = false;
       if(state==='dead') show('dead');
+    }
+  }
+
+  // ----- the tearing (v2) -----
+  // first half-second: it steps in, you come apart. then the face.
+  if(state==='dead' && dying < 0.55){
+    dying += dt;
+    for(let i=goreParts.length-1;i>=0;i--){
+      const g = goreParts[i];
+      g.v.y -= 15*dt;
+      g.m.position.addScaledVector(g.v, dt);
+      g.m.rotation.x += g.r.x*dt;
+      g.m.rotation.y += g.r.y*dt;
+      g.m.rotation.z += g.r.z*dt;
+      if(g.m.position.y < 0.04){
+        g.m.position.y = 0.04;
+        g.v.y = Math.abs(g.v.y)*0.22;
+        g.v.x *= 0.82; g.v.z *= 0.82;
+        g.r.x *= 0.9; g.r.y *= 0.9; g.r.z *= 0.9;
+      }
+      g.life -= dt;
+      if(g.life <= 0){
+        worldGroup && worldGroup.remove(g.m);
+        goreParts.splice(i,1);
+      }
+    }
+    if(dying >= 0.55){
+      // the face — one instant, the only sound left
+      scaring = 1;
+      faceMesh.visible = true;
+      A.screech();
+      A.droneSet(0);
+      glitch = Math.max(glitch, 1.3);
+      flashV = Math.max(flashV, 0.7);
+    }
+  } else if(state==='dead'){
+    // gore keeps settling while the dead screen fades in
+    for(let i=goreParts.length-1;i>=0;i--){
+      const g = goreParts[i];
+      g.life -= dt*0.6;
+      if(g.life <= 0){
+        worldGroup && worldGroup.remove(g.m);
+        goreParts.splice(i,1);
+      }
     }
   }
 
