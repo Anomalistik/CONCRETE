@@ -34,21 +34,36 @@ That's it — the game ships with a local copy of three.js and works straight fr
 | `O` | Visual debug mode |
 | `Esc` | Pause / release mouse |
 
+Debug events (force any sanity event while playing):
+
+| Input | Action |
+|---|---|
+| `H` | A face slams into view in front of you |
+| `J` | A figure manifests down the hall |
+| `K` | A corpse is revealed nearby |
+| `L` | A face flickers into view |
+| `1`–`4` | Force a specific hallucination face |
+| `U` | Whisper |
+| `I` | Scream |
+| `B` | Blackout |
+| `N` | Lamp ambush |
+
 ## Features
 
 - **PS1 render pipeline** — 426×240 internal resolution, vertex snapping, ordered dithering, film grain, vignette, chromatic aberration, and glitch bursts as your sanity drops
 - **Bodycam layer** — REC ● indicator with timestamp, barrel distortion, view lag
 - **Procedural facility** — a new maze every run; dim shard guides point the way to the exit door
 - **Sanity system** — creeping dread events as it falls; the facility reacts to you
-- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure flees — and leaves a trail of blood on the floor that stays behind as evidence, even after you die.
+- **Sanity hallucinations** — four low-poly horror faces, embedded as data URIs, that strobe, ghost, and slam into view a split-second in front of you when your mind frays
+- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure flees — and leaves a trail of blood on the floor that stays behind as evidence, even after you die. When one goes extra aggressive, a bellow roars over the hunt — a seamless scream loop, engineered and embedded as a WAV data URI.
 - **Endless escalation** — opening the exit door is not an ending. The facility just gets worse.
-- **All audio synthesized** — every sound effect is generated live with WebAudio oscillators and noise. The game has zero audio files.
-- **Debug action panel** — spawn a pistol, trigger a hunt, or tune ambient/lamp brightness from the pause menu
+- **All audio synthesized** — every sound effect is generated live with WebAudio oscillators and noise. The one exception is the bellow: a single scream sample, processed into a seamless loop and embedded as a WAV data URI
+- **Debug action panel** — spawn a pistol, trigger a hunt, or tune ambient/lamp brightness from the pause menu; `H`–`N` and `1`–`4` force any sanity event, including each hallucination face
 
 ## Tech notes
 
-- The entire game is one `index.html` (~3,400 lines) plus a bundled `three.min.js` (three.js r160, UMD build — required so the game runs from `file://` with no server)
-- No external assets and no network fetches at all: geometry, textures, and all sound are generated at runtime; the title font ("About Dead" by Paula Baptista & Bruno Breda, 100% free license) is subset and embedded as a woff2 data URI, so the game runs fully offline from `file://`
+- The entire game is one `index.html` (~3,900 lines) plus a bundled `three.min.js` (three.js r160, UMD build — required so the game runs from `file://` with no server)
+- No external assets and no network fetches at all: geometry, textures, and all sound are generated at runtime; every binary asset is embedded as a data URI — the title font ("About Dead" by Paula Baptista & Bruno Breda, 100% free license, subset to woff2), the four hallucination faces (posterized to PS1-style 8-bit PNG), and the bellow loop (WAV) — so the game runs fully offline from `file://`
 - No build step, no dependencies, no frameworks
 
 ## Repo layout
