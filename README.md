@@ -48,7 +48,7 @@ That's it — the game ships with a local copy of three.js and works straight fr
 ## Tech notes
 
 - The entire game is one `index.html` (~3,400 lines) plus a bundled `three.min.js` (three.js r160, UMD build — required so the game runs from `file://` with no server)
-- No external assets: geometry, textures, and all sound are generated at runtime. The only network fetch is the Cinzel title font from Google Fonts, which degrades gracefully offline
+- No external assets and no network fetches at all: geometry, textures, and all sound are generated at runtime; the title font ("About Dead" by Paula Baptista & Bruno Breda, 100% free license) is subset and embedded as a woff2 data URI, so the game runs fully offline from `file://`
 - No build step, no dependencies, no frameworks
 
 ## Repo layout
