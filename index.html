@@ -72,7 +72,7 @@
     <div style="display:flex;flex-direction:column;align-items:center;gap:20px;margin-top:24px;">
       <div style="display:flex;align-items:center;gap:18px;font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;color:#8a857a;">
         FULLSCREEN
-        <button id="fsBtn" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 26px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">OFF</button>
+        <button id="fsBtn" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 26px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">ON</button>
       </div>
       <div style="display:flex;align-items:center;gap:16px;font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;color:#8a857a;">
         FIELD OF VIEW
@@ -2720,6 +2720,7 @@ document.getElementById('title').addEventListener('click', ()=>{
   canvas.requestPointerLock();
 });
 document.getElementById('pause').addEventListener('click', ()=>{
+  if(fsPref && !fsOn()) setFullscreen(true);   // keep the default: an Esc exit shouldn't stick
   canvas.requestPointerLock();
 });
 document.getElementById('deadRetry').addEventListener('click', e=>{
@@ -2728,6 +2729,7 @@ document.getElementById('deadRetry').addEventListener('click', e=>{
   respawn();
   state='playing';
   show(null);
+  if(fsPref && !fsOn()) setFullscreen(true);
   canvas.requestPointerLock();
 });
 document.getElementById('deadMenu').addEventListener('click', e=>{
@@ -2756,11 +2758,11 @@ addEventListener('blur', ()=>{ if(state==='playing'){ state='paused'; A.droneSet
 
 // ----------------------------- settings ---------------------------
 const SET_KEY = 'ps1h_set';
-let fov = 78, fsPref = false;
+let fov = 78, fsPref = true;   // fullscreen by default (v3.4) — an explicit OFF in settings still wins
 try{
   const _s = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
   if(Number.isFinite(_s.fov)) fov = Math.round(clamp(_s.fov, 60, 100));
-  fsPref = !!_s.fs;
+  fsPref = _s.fs !== false;
 }catch(e){}
 function saveSet(){ try{ localStorage.setItem(SET_KEY, JSON.stringify({fov:fov, fs:fsPref})); }catch(e){} }
 function applyFov(v){
@@ -2770,20 +2772,25 @@ function applyFov(v){
   saveSet();
 }
 const fsOn = ()=>!!document.fullscreenElement;
-function updateFsBtn(){ document.getElementById('fsBtn').textContent = fsOn() ? 'ON' : 'OFF'; }
+// the button shows the setting (what the game will do), not the momentary state —
+// with fullscreen on by default, an Esc exit shouldn't make the control look inverted
+function updateFsBtn(){ document.getElementById('fsBtn').textContent = fsPref ? 'ON' : 'OFF'; }
 function setFullscreen(on){
   fsPref = on; saveSet();
+  updateFsBtn();
+  const el = document.documentElement;
   if(on && !document.fullscreenElement){
-    const el = document.documentElement;
-    if(el.requestFullscreen) el.requestFullscreen().catch(()=>{});
+    const r = el.requestFullscreen || el.webkitRequestFullscreen;   // webkit: older Safari
+    if(r){ try{ const p = r.call(el); if(p && p.catch) p.catch(()=>{}); }catch(e){} }
   } else if(!on && document.fullscreenElement){
-    if(document.exitFullscreen) document.exitFullscreen();
+    const x = document.exitFullscreen || document.webkitExitFullscreen;
+    if(x){ try{ x.call(document); }catch(e){} }
   }
 }
 document.addEventListener('fullscreenchange', updateFsBtn);
 let setReturn = 'title';
 function openSettings(from){ setReturn = from; updateFsBtn(); show('settings'); }
-document.getElementById('fsBtn').addEventListener('click', e=>{ e.stopPropagation(); setFullscreen(!fsOn()); });
+document.getElementById('fsBtn').addEventListener('click', e=>{ e.stopPropagation(); setFullscreen(!fsPref); });
 document.getElementById('fovMinus').addEventListener('click', e=>{ e.stopPropagation(); applyFov(fov-2); });
 document.getElementById('fovPlus').addEventListener('click', e=>{ e.stopPropagation(); applyFov(fov+2); });
 document.getElementById('setBack').addEventListener('click', e=>{ e.stopPropagation(); show(setReturn); });
