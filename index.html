@@ -1265,7 +1265,7 @@ const corpseMesh = (function(){                // a shape on the floor, gone by 
 const A = {
   ctx:null, master:null, noise:null,
   dGain:null, dPre:null, dLP:null, dO1:null, dO2:null,
-  pG:null, pO:null, pNG:null, pR1:null, pR2:null,
+  pG:null, pO:null, pNG:null, pR1:null,
   init(){
     const Ctx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new Ctx();
@@ -1308,40 +1308,33 @@ const A = {
     this.dO1.frequency.setTargetAtTime(f, t, 0.5);
     this.dO2.frequency.setTargetAtTime(f*1.018, t, 0.5);
   },
-  // ---- pursuit drone (v3.2): a high ring that climbs as it closes in, over a bed of
-  // white-noise hiss, with the old endless descent still sliding underneath.
-  // it wakes while something is actively hunting you and fades the moment you break away ----
+  // ---- pursuit drone (v3.4 rework): a single deadpan tone under heavy radio static.
+  // Silent Hill, not ghost story — one sustained voice, no warble, buried in gritty noise
+  // that crackles and swells. it wakes while something is actively hunting you and fades
+  // the moment you break away ----
   pursuitOn(){
     if(!this.ctx || this.pO) return;
-    const n=this.ctx, now=n.currentTime;
+    const n=this.ctx;
     const g=n.createGain(); g.gain.value=0;
-    // (a) the ring — two close sines beating against each other; pitch is driven by pursuitSet.
-    //     a slow detune waver keeps it from ever sitting still.
-    const r1=this.osc('sine',1300), r2=this.osc('sine',1308);
-    const rg=n.createGain(); rg.gain.value=0.5;
-    const rlfo=this.osc('sine',6.1); const rlg=n.createGain(); rlg.gain.value=16;
-    rlfo.connect(rlg); rlg.connect(r1.detune); rlg.connect(r2.detune);
-    r1.connect(rg); r2.connect(rg); rg.connect(g);
-    // (b) white-noise hiss — highpassed, swells with proximity
-    const ns=this.src(); const hp=n.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=3000; hp.Q.value=0.6;
-    const ng=n.createGain(); ng.gain.value=0.06;
-    ns.connect(hp); hp.connect(ng); ng.connect(g);
-    // (c) underneath — the old dread: a thin voice sliding endlessly downward, snapping back up.
-    //     a spiral that never reaches bottom, dissonant under the rising ring.
-    const o3=this.osc('triangle',449);
-    const g3=n.createGain(); g3.gain.value=0.22;
-    const lp=n.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; lp.Q.value=0.9;
-    const P=7.5, CYCLES=400;
-    for(let k=0;k<CYCLES;k++){
-      const a=now+k*P;
-      o3.frequency.setValueAtTime(587,a);
-      o3.frequency.exponentialRampToValueAtTime(145,a+P*0.93);
-      o3.frequency.setValueAtTime(587,a+P);
-    }
-    o3.connect(g3); g3.connect(lp); lp.connect(g);
+    // (a) the tone — one sustained voice. no beating, no waver: deadpan is worse than spooky.
+    //     a slow, modest climb with proximity is the only thing it does.
+    const t1=this.osc('sine',118);
+    const tg=n.createGain(); tg.gain.value=0.5;
+    t1.connect(tg); tg.connect(g);
+    // (b) heavy static — white noise band-limited into radio static, amplitude-crackled by
+    //     a fast flutter LFO and swelled in bursts by a slow one. the static is the threat:
+    //     it arrives before you see it and drowns everything else at close range.
+    const ns=this.src(); const bp=n.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1700; bp.Q.value=0.55;
+    const amG=n.createGain(); amG.gain.value=1;
+    const flfo=this.osc('sawtooth',17), flg=n.createGain(); flg.gain.value=0.5;
+    flfo.connect(flg); flg.connect(amG.gain);
+    const blfo=this.osc('sine',0.6), blg=n.createGain(); blg.gain.value=0.35;
+    blfo.connect(blg); blg.connect(amG.gain);
+    const ng=n.createGain(); ng.gain.value=0.05;
+    ns.connect(bp); bp.connect(amG); amG.connect(ng); ng.connect(g);
     g.connect(this.master);
-    r1.start(); r2.start(); rlfo.start(); ns.start(); o3.start();
-    this.pG=g; this.pNG=ng; this.pR1=r1; this.pR2=r2; this.pO=[r1,r2,rlfo,ns,o3];
+    t1.start(); ns.start(); flfo.start(); blfo.start();
+    this.pG=g; this.pNG=ng; this.pR1=t1; this.pO=[t1,ns,flfo,blfo];
   },
   pursuitSet(level){
     if(!this.ctx) return;
@@ -1349,18 +1342,17 @@ const A = {
     if(level > 0.001 && !this.pO) this.pursuitOn();
     if(!this.pG) return;
     const t=this.ctx.currentTime;
-    this.pG.gain.setTargetAtTime(level*0.17, t, 0.5);
-    // the ring climbs as it closes in — from a sickly whine to a scream (v3.2)
-    const f = 1150 + level*1650;
-    this.pR1.frequency.setTargetAtTime(f, t, 0.35);
-    this.pR2.frequency.setTargetAtTime(f*1.006, t, 0.35);
-    // the hiss swells faster than the tone — it arrives before you see it
-    if(this.pNG) this.pNG.gain.setTargetAtTime(level*level*0.5, t, 0.3);
+    this.pG.gain.setTargetAtTime(level*0.2, t, 0.5);
+    // the tone barely moves — a slow, modest climb as it closes in. the static does the rest
+    const f = 118 + level*78;
+    this.pR1.frequency.setTargetAtTime(f, t, 0.6);
+    // heavy static with a floor: even a distant hunt hisses; up close it eats the mix
+    if(this.pNG) this.pNG.gain.setTargetAtTime(0.05 + level*0.55, t, 0.3);
   },
   pursuitHard(){
     if(!this.ctx || !this.pO) return;
     this.pG.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
-    const os=this.pO; this.pO=null; this.pG=null; this.pNG=null; this.pR1=null; this.pR2=null;
+    const os=this.pO; this.pO=null; this.pG=null; this.pNG=null; this.pR1=null;
     setTimeout(()=>os.forEach(o=>{ try{o.stop();}catch(e){} }), 400);
   },
   // ---- end screens: everything fades to silence. resumeAll() brings the room back ----
@@ -2195,7 +2187,7 @@ function respawn(){
 function winGame(){
   state='win';
   A.droneSet(0);                    // the drone dies with you
-  A.pursuitSet(0);                  // and so does the ring
+  A.pursuitSet(0);                  // and so does the hunt static
   A.masterFadeTo(0.0001, 2.5);      // the room fades to silence under the stats
   for(const F of figures){ F.mesh.visible=false; F.st.active=false; }
   faceMesh.visible=false;
