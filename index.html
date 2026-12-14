@@ -101,8 +101,8 @@
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
         LAMP CONE
-        <input id="dbgCone" type="range" min="15" max="120" value="62" style="width:180px;accent-color:#8a857a;">
-        <span id="dbgConeV" style="color:#d8d2c2;min-width:52px;text-align:center;">0.62</span>
+        <input id="dbgCone" type="range" min="15" max="120" value="90" style="width:180px;accent-color:#8a857a;">
+        <span id="dbgConeV" style="color:#d8d2c2;min-width:52px;text-align:center;">0.90</span>
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
         LAMP POWER
@@ -357,11 +357,12 @@ function makeConcrete(seed, base, blotch, dark, blood=0){
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
-const texFloor  = makeConcrete(1337, 108, 6,  true, 0);
+// v3.6 — let, not const: every floor is retinted with fresh seed/tone so no two descents look alike
+let texFloor  = makeConcrete(1337, 108, 6,  true, 0);
 texFloor.repeat.set(3,3);
-const texWall   = makeConcrete(4242, 120, 8,  true, 0);
+let texWall   = makeConcrete(4242, 120, 8,  true, 0);
 texWall.repeat.set(2,2);
-const texCeil   = makeConcrete(9001,  74, 10, true, 0);
+let texCeil   = makeConcrete(9001,  74, 10, true, 0);
 texCeil.repeat.set(4,4);
 const texDoor   = makeConcrete(777,   54, 14, true, 0);
 
@@ -404,11 +405,31 @@ const matWall  = mat(texWall);
 const matCeil  = mat(texCeil);
 const matDoor  = mat(texDoor);
 
+// v3.6 — per-floor concrete: fresh seed + a shifted base tone + varied staining every descent.
+// the materials are const, but .map is not — so we swap the texture and let go of the old one.
+function retintWorldTextures(){
+  const vary = (baseV, blotchV, repV)=>{
+    const seed = (Math.random()*1e9)>>>0;
+    const base = clamp(baseV + rand(-16,16), 46, 158)|0;
+    const blotch = Math.max(2, blotchV + ((rand(-3,4))|0));
+    const nt = makeConcrete(seed, base, blotch, true, 0);
+    nt.repeat.set(repV, repV);
+    return nt;
+  };
+  const nf = vary(108, 6, 3), nw = vary(120, 8, 2), nc = vary(74, 10, 4);
+  const drop = m => { if(m && m.map && m.map.dispose) m.map.dispose(); };
+  drop(matFloor); drop(matWall); drop(matCeil);
+  texFloor = nf; texWall = nw; texCeil = nc;
+  matFloor.map = nf; matWall.map = nw; matCeil.map = nc;
+  matFloor.needsUpdate = true; matWall.needsUpdate = true; matCeil.needsUpdate = true;
+}
+
 // rare blood — 0–2 small splats on random wall faces, unlit so they read faint in the dark
 function placeBloodDecals(){
   const cells = floorCells();
   if(!cells.length) return;
-  const n = Math.random()<0.35 ? 0 : (Math.random()<0.75 ? 1 : 2);
+  // v3.6 — occasional, but when they show up they show up: up to 3, and rarer to be empty
+  const n = Math.random()<0.26 ? 0 : (Math.random()<0.5 ? 1 : Math.random()<0.82 ? 2 : 3);
   const tried = new Set();
   let placed = 0, guard = 0;
   while(placed < n && guard++ < 60){
@@ -421,9 +442,9 @@ function placeBloodDecals(){
     const key = fx+','+fz+','+dx+','+dz;
     if(tried.has(key)) continue;
     tried.add(key);
-    const size = 0.9 + Math.random()*1.1;
+    const size = 0.8 + Math.random()*1.7;
     const p = new THREE.Mesh(new THREE.PlaneGeometry(size,size),
-      new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false}));
+      new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.55+Math.random()*0.42}));
     ps1ify(p.material);
     // wall face sits on the boundary between the floor cell and the wall cell
     const bx = cellX(fx) + dx*C/2, bz = cellZ(fz) + dz*C/2;
@@ -449,7 +470,8 @@ scene.add(amb);
 function applyLightScale(){ hemi.intensity = HEMI_BASE*lightScale; amb.intensity = AMB_BASE*lightScale; }
 let flashScale = 1;                        // v3.3 debug panel — lamp power multiplier
 
-const flash = new THREE.SpotLight(0xffe9c4, 78, 50, 0.62, 0.42, 1.6);   // v3.5 — wider reach: the lamp cuts deeper into the dark
+const FLASH_BASE = 55;   // v3.6 — one source of truth: update() recomputes intensity every frame, so the ctor value was dead code before
+const flash = new THREE.SpotLight(0xffe9c4, FLASH_BASE, 50, 0.90, 0.42, 1.6);   // v3.5 — wider reach; v3.6 — wider cone: the pool of light is broad now
 flash.userData.on = true;
 scene.add(flash); scene.add(flash.target);
 
@@ -542,6 +564,7 @@ const cellX = x => (x+0.5)*C, cellZ = z => (z+0.5)*C;
 function buildWorld(){
   if(worldGroup){ scene.remove(worldGroup); worldGroup=null; }
   worldGroup = new THREE.Group(); scene.add(worldGroup);
+  retintWorldTextures();                       // v3.6 — fresh concrete for this descent
   // floor & ceiling
   const fw = GW*C, fh = GH*C;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(fw,fh), matFloor);
@@ -588,6 +611,9 @@ function buildWorld(){
   // benches in a couple of rooms
   addBox(cellX(2), 0.35, cellZ(10), 2.6, 0.7, 0.9);
   addBox(cellX(10), 0.35, cellZ(2), 2.6, 0.7, 0.9);
+  // v3.6 — random creepy formations + the small things that live in the walls
+  setupStructures();
+  setupCritters();
 }
 
 // ----------------------------- door ------------------------------
@@ -726,6 +752,135 @@ function setupCeilingLights(){
     worldGroup.add(light);
     ceilLights.push({light, base:3.2, phase:Math.random()*Math.PI*2, dipT:0});
   }
+}
+
+// ----------------------------- ambient lamps (v3.6) ----------------------------
+// v3.6 — between the shard guides the dark was absolute. now sparse service
+// lights are strung across the whole facility: dim, cold, short reach. they let
+// you read the space by — the shape of halls, the lie of walls — without ever
+// giving you back the dark. sparse on purpose: a glimmer here and there, never
+// a lit room. they run on the building's own circuit — blackouts take your
+// lamp, not these.
+let ambLights = [];
+const ambFixGeo = new THREE.BoxGeometry(0.34, 0.07, 0.14);
+const ambGlowGeo = new THREE.PlaneGeometry(0.28, 0.09);
+const dimGlowMat = new THREE.MeshBasicMaterial({color:0x242a32}); ps1ify(dimGlowMat);
+function setupAmbientLights(){
+  ambLights = [];
+  if(!worldGroup) return;
+  const cells = floorCells();
+  if(!cells.length) return;
+  // shuffle, then greedily take cells that are far apart — sparseness is the point
+  const pool = cells.slice();
+  for(let i=pool.length-1;i>0;i--){ const j=(Math.random()*(i+1))|0; const tmp=pool[i]; pool[i]=pool[j]; pool[j]=tmp; }
+  const want = Math.max(5, Math.round(cells.length*0.13));
+  const chosen = [];
+  for(const [x,z] of pool){
+    if(chosen.length >= want) break;
+    if(chosen.every(([cx,cz]) => Math.abs(cx-x)+Math.abs(cz-z) >= 5)) chosen.push([x,z]);
+  }
+  for(const [x,z] of chosen){
+    const px = cellX(x), pz = cellZ(z);
+    const fix = new THREE.Mesh(ambFixGeo, fixMat);
+    fix.position.set(px, WH-0.04, pz);
+    worldGroup.add(fix);
+    const glow = new THREE.Mesh(ambGlowGeo, dimGlowMat);
+    glow.rotation.x = Math.PI/2;
+    glow.position.set(px, WH-0.08, pz);
+    worldGroup.add(glow);
+    const light = new THREE.PointLight(0x93a7bb, 0.9 + Math.random()*0.5, 8.5, 1.9);   // a nightlight, not a lamp
+    light.position.set(px, WH-0.35, pz);
+    worldGroup.add(light);
+    ambLights.push({light, base:light.intensity, phase:Math.random()*Math.PI*2, dipT:0});
+  }
+}
+
+// ------------------- v3.6: random creepy structures -------------------
+// every floor grows its own wrong architecture — broken pillars, leaning slabs,
+// rubble, rib-cages of concrete. purely decorative (collision is grid-only),
+// so they never block a path — they just make every descent feel rebuilt.
+let structs = [];
+function structBox(g, w,h,d, ox,oy,oz, ry=0, rz=0){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(texWall));
+  m.position.set(ox,oy,oz); m.rotation.y=ry; m.rotation.z=rz;
+  g.add(m); return m;
+}
+function setupStructures(){
+  structs.forEach(s=>worldGroup&&worldGroup.remove(s));
+  structs = [];
+  if(!worldGroup) return;
+  const cells = floorCells();
+  if(!cells.length) return;
+  const n = 5 + ((Math.random()*7)|0);                    // 5–11 formations a floor
+  const used = new Set();
+  const key = (a,b)=>a+','+b;
+  for(let i=0;i<n;i++){
+    let [x,z] = cells[(Math.random()*cells.length)|0], guard=0;
+    // keep the spawn corner and the exit door clear
+    while((used.has(key(x,z)) || (Math.abs(x-1)<2 && Math.abs(z-1)<2) || (exitCell && x===exitCell[0] && z===exitCell[1])) && guard++<80){
+      [x,z]=cells[(Math.random()*cells.length)|0];
+    }
+    used.add(key(x,z));
+    const g = new THREE.Group();
+    g.position.set(cellX(x)+rand(-1.2,1.2), 0, cellZ(z)+rand(-1.2,1.2));
+    g.rotation.y = rand(0, Math.PI*2);
+    const kind = (Math.random()*4)|0;
+    if(kind===0){
+      // a broken pillar — stacked segments, each one a little more wrong than the last
+      let h=0; const segs = 2+((Math.random()*3)|0);
+      for(let s=0;s<segs;s++){
+        const sh = rand(0.8,1.6);
+        structBox(g, rand(0.5,0.9), sh, rand(0.5,0.9), rand(-0.16,0.16), h+sh/2, rand(-0.16,0.16), rand(0,1), rand(-0.07,0.07));
+        h += sh;
+      }
+    } else if(kind===1){
+      // a leaning monolith — too tall for the ceiling, like it grew through it
+      const hh = rand(2.6, WH+1.2);
+      structBox(g, rand(0.3,0.55), hh, rand(1.1,2.0), 0, hh/2-0.15, 0, 0, rand(-0.13,0.13));
+    } else if(kind===2){
+      // rubble — something came down here, or was left here
+      const m = 4+((Math.random()*5)|0);
+      for(let s=0;s<m;s++)
+        structBox(g, rand(0.2,0.7), rand(0.12,0.42), rand(0.2,0.7), rand(-1.1,1.1), rand(0.06,0.22), rand(-1.1,1.1), rand(0,3), rand(-0.3,0.3));
+    } else {
+      // ribs — a row of broken columns, spaced like something's cage
+      const m = 3+((Math.random()*3)|0);
+      for(let s=0;s<m;s++){
+        const hh = rand(1.2,3.4);
+        structBox(g, 0.28, hh, 0.28, (s-(m-1)/2)*rand(0.7,1.15), hh/2, rand(-0.3,0.3), 0, rand(-0.2,0.2));
+      }
+    }
+    worldGroup.add(g);
+    structs.push(g);
+  }
+}
+
+// ------------------- v3.6: critters -------------------
+// the building is not empty. rats live in the walls — they scatter when you
+// come close, fast, all at once. roaches just scuttle. both are gone in a moment.
+let critters = [];
+const ratMat  = new THREE.MeshLambertMaterial({color:0x141210}); ps1ify(ratMat);
+const roachMat = new THREE.MeshLambertMaterial({color:0x1a120a}); ps1ify(roachMat);
+const ratGeo  = new THREE.BoxGeometry(0.14, 0.10, 0.42);
+const roachGeo = new THREE.BoxGeometry(0.07, 0.03, 0.11);
+function setupCritters(){
+  critters.forEach(c=>worldGroup&&worldGroup.remove(c.mesh));
+  critters = [];
+  if(!worldGroup) return;
+  const cells = floorCells();
+  if(!cells.length) return;
+  const spawn = (kind)=>{
+    const [x,z] = cells[(Math.random()*cells.length)|0];
+    const mesh = new THREE.Mesh(kind==='rat' ? ratGeo : roachGeo, kind==='rat' ? ratMat : roachMat);
+    mesh.position.set(cellX(x)+rand(-2.5,2.5), kind==='rat' ? 0.06 : 0.025, cellZ(z)+rand(-2.5,2.5));
+    mesh.rotation.y = rand(0, Math.PI*2);
+    worldGroup.add(mesh);
+    critters.push({mesh, kind, fleeing:false, fleeT:0, dirx:0, dirz:0,
+      sense: kind==='rat' ? 3.0 : 1.7, speed: kind==='rat' ? 4.4 : 2.7,
+      idleT: rand(0.5,3), tickT:0, phase: rand(0,Math.PI*2), gone:false});
+  };
+  if(Math.random()<0.62){ const n = 1+((Math.random()*2)|0); for(let i=0;i<n;i++) spawn('rat'); }
+  if(Math.random()<0.75){ const n = 1+((Math.random()*3)|0); for(let i=0;i<n;i++) spawn('roach'); }
 }
 
 // ----------------------------- pills -----------------------------
@@ -895,6 +1050,23 @@ function figureCap(){            // v2.3 — the pack grows with depth: 1 → 2 
   return level<=2 ? 1 : level<=5 ? 2 : 3;
 }
 
+// v3.6 — every mourner carries its own voice. pitch, slide, formants, vibrato,
+// growl and grit are rolled once at spawn, so you can learn who is calling you.
+function makeVoice(){
+  return {
+    f0: rand(160, 430),                 // base pitch — baritone to knife
+    up: Math.random() < 0.5,            // the cry rises…
+    span: rand(1.4, 2.6),               // …or falls, and how far it travels
+    fA: rand(500, 900),                 // formant one — the chest
+    fB: rand(1300, 2400),               // formant two — the throat
+    vibR: rand(4.5, 9),                 // vibrato rate
+    vibD: rand(30, 90),                 // vibrato depth (Hz)
+    growl: Math.random() < 0.45,        // an amplitude-modulated sub underneath
+    harsh: Math.random() < 0.5,         // waveshaper grit on the way out
+    dur: rand(0.9, 1.7)                 // how long it lets itself be heard
+  };
+}
+
 function spawnFigure(vanishT){
   const mesh = makeFigure();
   mesh.visible = false;
@@ -905,6 +1077,7 @@ function spawnFigure(vanishT){
     hiddenStepT:rand(0.5,1.1), hiddenT:0, revealT:12, huntT:0,
     stareT:0,
     pitch: rand(0.88, 1.14),    // v2.3 — each mourner has a different weight; you can hear which one
+    voice: makeVoice(), screamT: rand(1.5, 4),   // v3.6 — its own hunt scream, on its own clock
     wounded:false, fleeT:0, dripT:0, healT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail; v3.5 — the wound closes on its own
   };
   mesh.userData.eyes[2].color.copy(figLevel.eyeBase);
@@ -1118,6 +1291,7 @@ function revealFigure(F, behind=false){
   glitch = Math.max(glitch, 0.6);
   A.whisper(A.panFrom(F.mesh.position), 0.16);
   A.thump(A.panFrom(F.mesh.position), 0.4, 90, 26);
+  A.huntScream(A.panFrom(F.mesh.position), F.st.voice, 0.15);   // v3.6 — it announces itself: that cry is its
   updateHUD();
   dbgLog('#'+figures.indexOf(F)+' REVEALED at ['+q.x.toFixed(1)+', '+q.z.toFixed(1)+'] d='+d.toFixed(1)+'m (floor cell)');
   return true;
@@ -1936,6 +2110,57 @@ const A = {
       o.start(t); o.stop(t+dur+0.05); lfo.start(t); lfo.stop(t+dur+0.05);
     });
   },
+  // v3.6 — a mourner's own hunt scream. every figure rolls a voice once (makeVoice),
+  // and this runs that exact voice through the same grit as madScream — so you can
+  // learn who is calling you by the cry alone. harsh voices tear; the others just scream.
+  huntScream(pan=0, v=null, vol=0.1){
+    if(!this.ctx) return;
+    if(!v) v = makeVoice();
+    const n=this.ctx, t=n.currentTime;
+    const dur=v.dur;
+    const g=this.out(pan, vol);
+    const k = v.harsh ? 16 : 3;
+    const curve=new Float32Array(256);
+    for(let j=0;j<256;j++){ const x=j/255*2-1; curve[j]=Math.tanh(k*x)/Math.tanh(k); }
+    const f0=this.pw(v.f0);
+    const fEnd=this.pw(f0*(v.up ? v.span : 1/v.span));       // the cry rises… or falls, and how far
+    [1, 1.007].forEach((det,i)=>{
+      const o=this.osc(i? 'square':'sawtooth', f0*det);
+      o.frequency.setValueAtTime(f0*det,t);
+      o.frequency.exponentialRampToValueAtTime(fEnd*det, t+dur);
+      const lfo=this.osc('sine', v.vibR);
+      const lg=n.createGain(); lg.gain.value=v.vibD*det;      // its vibrato — its rate, its depth
+      lfo.connect(lg); lg.connect(o.frequency);
+      const sh=n.createWaveShaper(); sh.curve=curve; sh.oversample='2x';
+      const bp1=n.createBiquadFilter(); bp1.type='bandpass'; bp1.frequency.value=v.fA; bp1.Q.value=2.2;   // the chest
+      const bp2=n.createBiquadFilter(); bp2.type='bandpass'; bp2.frequency.value=v.fB; bp2.Q.value=3.4;   // the throat
+      const fg=n.createGain(); fg.gain.value=0.8;
+      const eg=n.createGain();
+      eg.gain.setValueAtTime(0.0001,t);
+      eg.gain.exponentialRampToValueAtTime(0.55,t+0.4);
+      eg.gain.setValueAtTime(0.55,t+dur*0.65);
+      eg.gain.exponentialRampToValueAtTime(0.001,t+dur);
+      o.connect(sh);
+      sh.connect(bp1); bp1.connect(fg); fg.connect(eg);
+      sh.connect(bp2); bp2.connect(fg);
+      eg.connect(g);
+      o.start(t); o.stop(t+dur+0.05); lfo.start(t); lfo.stop(t+dur+0.05);
+    });
+    if(v.growl){
+      // the sub underneath — amplitude-modulated, so it chews
+      const sub=this.osc('sine', Math.max(28, f0*0.33));
+      const am=n.createGain(); am.gain.value=0.5;
+      const amL=this.osc('sine', rand(11,19));
+      const amG=n.createGain(); amG.gain.value=0.45;
+      amL.connect(amG); amG.connect(am.gain);
+      const sg=n.createGain();
+      sg.gain.setValueAtTime(0.0001,t);
+      sg.gain.exponentialRampToValueAtTime(0.4,t+0.35);
+      sg.gain.exponentialRampToValueAtTime(0.001,t+dur);
+      sub.connect(am); am.connect(sg); sg.connect(g);
+      sub.start(t); sub.stop(t+dur+0.05); amL.start(t); amL.stop(t+dur+0.05);
+    }
+  },
   // a quick airy swish — the head moving, the world snapping back into focus
   swish(vol=0.06){
     if(!this.ctx) return;
@@ -2161,6 +2386,7 @@ function startGame(){
   setupExit();
   setupShards();
   setupCeilingLights();
+  setupAmbientLights();
   setupPills();
   setupGun();
   applyFigureLevel();
@@ -2232,6 +2458,7 @@ function nextLevel(){
   setupExit();
   setupShards();
   setupCeilingLights();
+  setupAmbientLights();
   setupPills();
   setupGun();
   player.x = cellX(1); player.z = cellZ(1); player.yaw = spawnYaw(); player.pitch = 0;
@@ -2845,9 +3072,9 @@ document.getElementById('dbgLightReset').addEventListener('click', e=>{
   e.stopPropagation();
   lightScale = 1; flashScale = 1;
   applyLightScale();
-  flash.angle = 0.62;
-  dbgAmbEl.value = 100; dbgConeEl.value = 62; dbgFlEl.value = 100;
-  dbgAmbV.textContent = '100%'; dbgConeV.textContent = '0.62'; dbgFlV.textContent = '100%';
+  flash.angle = 0.90;
+  dbgAmbEl.value = 100; dbgConeEl.value = 90; dbgFlEl.value = 100;
+  dbgAmbV.textContent = '100%'; dbgConeV.textContent = '0.90'; dbgFlV.textContent = '100%';
   dbgLog('debug: lights reset to defaults');
 });
 
@@ -2909,10 +3136,10 @@ function update(dt, t){
   if(state!=='title'){
     if(lampBroken){
       // dying lamp: weak sputter, no real light — tap F to shake it back
-      fi = 55 * 0.06 * Math.max(0, Math.sin(t*31)*Math.sin(t*11.7));
+      fi = FLASH_BASE * 0.06 * Math.max(0, Math.sin(t*31)*Math.sin(t*11.7));
       if(Math.random()<0.05) glitch=Math.max(glitch,0.12);
     } else if(flashOn){
-      fi = 55 * (0.82 + 0.18*Math.sin(t*23)*Math.sin(t*7.3));
+      fi = FLASH_BASE * (0.82 + 0.18*Math.sin(t*23)*Math.sin(t*7.3));
       if(Math.random()<0.004) fi *= 0.15;             // random dropout
       if(Math.random()<0.0007){ glitch=Math.max(glitch,0.4); }
       // low sanity: the lamp dims and wavers, as if it's tired
@@ -3157,8 +3384,45 @@ function update(dt, t){
         updateHUD();
       }
     });
-    // ----- ceiling lights (v3): they breathe, and sometimes one browns out -----
-    for(const L of ceilLights){
+    // ----- critters (v3.6): rats scatter, roaches scuttle — both flee fast, both are gone soon -----
+    for(const c of critters){
+      if(c.gone) continue;
+      const cm = c.mesh;
+      const cdx = cm.position.x-player.x, cdz = cm.position.z-player.z;
+      const cd = Math.hypot(cdx, cdz);
+      if(!c.fleeing && cd < c.sense){
+        c.fleeing = true; c.fleeT = 0;
+        const inv = 1/(cd||1);
+        c.dirx = cdx*inv; c.dirz = cdz*inv;            // straight away from you
+        A.fstep(A.panFrom(cm.position), 0.16, c.kind==='rat' ? 2.3 : 3.5);   // the startle
+        if(c.kind==='rat') glitch = Math.max(glitch, 0.06);
+      }
+      if(c.fleeing){
+        c.fleeT += dt;
+        // scrambling gait — jitter, then a hard bounce off any wall cell
+        c.dirx += rand(-1,1)*dt*3.2; c.dirz += rand(-1,1)*dt*3.2;
+        const dl = Math.hypot(c.dirx,c.dirz)||1; c.dirx/=dl; c.dirz/=dl;
+        const sp = c.speed*(0.75+0.35*Math.sin(t*26+c.phase));
+        const nx = cm.position.x + c.dirx*sp*dt, nz = cm.position.z + c.dirz*sp*dt;
+        const gx = Math.floor(nx/C), gz = Math.floor(nz/C);
+        if(gx<0||gx>=GW||gz<0||gz>=GH||grid[gx][gz]!==0){
+          c.dirx = -c.dirx + rand(-0.6,0.6); c.dirz = -c.dirz + rand(-0.6,0.6);
+          const dl2 = Math.hypot(c.dirx,c.dirz)||1; c.dirx/=dl2; c.dirz/=dl2;
+        } else { cm.position.x = nx; cm.position.z = nz; }
+        cm.rotation.y = Math.atan2(c.dirx, c.dirz);
+        c.tickT -= dt;                                  // skitter ticks
+        if(c.tickT<=0){ c.tickT = c.kind==='rat' ? 0.09 : 0.055;
+          A.fstep(A.panFrom(cm.position), 0.09, c.kind==='rat' ? 2.7 : 4.0); }
+        if(c.fleeT > (c.kind==='rat' ? 3.2 : 2.0)){     // gone — back into the walls
+          c.gone = true; worldGroup && worldGroup.remove(cm);
+        }
+      } else {
+        c.idleT -= dt;                                  // idle: a twitch, a half-turn, nothing more
+        if(c.idleT<=0){ c.idleT = rand(0.8,3.6); cm.rotation.y = rand(0, Math.PI*2); }
+      }
+    }
+    // ----- ceiling lights (v3) + ambient lamps (v3.6): they breathe, and sometimes one browns out -----
+    for(const L of ceilLights.concat(ambLights)){
       if(L.dipT > 0){
         L.dipT -= dt;
         L.light.intensity = L.base * 0.08;
@@ -3257,6 +3521,16 @@ function update(dt, t){
       const f = figure.position;
       const d = p.distanceTo(f);
       const los = lineOfSight(p, f);
+      // v3.6 — its own cry, on its own clock. the hunt has a sound, and it's its sound
+      if(!fig.wounded && fig.fleeT<=0){
+        fig.screamT -= dt;
+        if(fig.screamT <= 0){
+          fig.screamT = rand(7,18);
+          A.huntScream(A.panFrom(figure.position), fig.voice, clamp(0.16*(1-d/16), 0.03, 0.16));
+          glitch = Math.max(glitch, 0.1);
+          dbgLog('#'+figures.indexOf(F)+' hunt scream ('+(fig.voice.up?'rising':'falling')+', f0='+fig.voice.f0.toFixed(0)+'Hz)');
+        }
+      }
       // pursuit pressure — what feeds the descending drone: close, and actively hunting
       if(!fig.wounded && fig.fleeT<=0 && d < 11){
         const w = los ? (fig.mood===1 ? 0.55 : fig.mood===2 ? 0.75 : 1) : 0.5;
