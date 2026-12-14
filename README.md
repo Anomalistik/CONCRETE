@@ -32,7 +32,7 @@ That's it — the game ships with a local copy of three.js and works straight fr
 | `LMB` | Fire the pistol — *if* you find one. One bullet: it wounds the figure, and the wound buys you ~20 seconds before it closes and the hunt starts again. The wounded figure sprints out of your sight and re-condenses somewhere else on the level — the hunt gets a breather. |
 | `M` | Mute |
 | `O` | Visual debug mode |
-| `Esc` | Pause / release mouse |
+| `Esc` | Pause — from the pause screen you can restart the run, exit to the menu, or open the debug panel |
 
 Debug events (force any sanity event while playing):
 
@@ -59,6 +59,7 @@ Debug events (force any sanity event while playing):
 - **Endless escalation** — opening the exit door is not an ending. The facility just gets worse.
 - **All audio synthesized** — every sound effect is generated live with WebAudio oscillators and noise. The one exception is the bellow: a single scream sample, processed into a seamless loop and embedded as a WAV data URI
 - **Dim ceiling lights** — small cold lamps dot the concrete throughout the level, just enough to read the walls by and tell one corridor from the next
+- **Pause screen** — restart the run from floor one, or exit to the title; both drop you cleanly back into a fresh state, bellow and all
 - **Debug action panel** — spawn a pistol, trigger a hunt, or tune ambient/lamp brightness from the pause menu; `H`–`N` and `1`–`4` force any sanity event, including each hallucination face. A sound-check grid lets you audition every single sound in the game — each button plays it and says what it is
 
 ## Tech notes

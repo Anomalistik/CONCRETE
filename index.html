@@ -65,6 +65,8 @@
     <div class="enter">— CLICK TO KEEP WATCHING —</div>
     <button id="setOpenPause" style="margin-top:22px;font:11px ui-monospace,'Courier New',monospace;letter-spacing:5px;padding:10px 26px;background:none;border:1px solid #45413a;color:#8a857a;cursor:pointer;">SETTINGS</button>
     <button id="dbgOpenPause" style="margin-top:10px;font:11px ui-monospace,'Courier New',monospace;letter-spacing:5px;padding:10px 26px;background:none;border:1px solid #3d4a3d;color:#7d9a7d;cursor:pointer;">DEBUG</button>
+    <button id="pauseRestart" style="margin-top:18px;font:11px ui-monospace,'Courier New',monospace;letter-spacing:5px;padding:10px 26px;background:none;border:1px solid #45413a;color:#8a857a;cursor:pointer;">RESTART RUN</button>
+    <button id="pauseMenu" style="margin-top:10px;font:11px ui-monospace,'Courier New',monospace;letter-spacing:5px;padding:10px 26px;background:none;border:1px solid #45413a;color:#6f6a5e;cursor:pointer;">EXIT TO MENU</button>
   </div>
 
   <div id="settings" class="overlay hidden">
@@ -2516,7 +2518,8 @@ function spawnYaw(){
 function startGame(){
   A.resumeAll();                    // v3.2 — undo any end-screen fade; the room comes back
   genMaze();
-  shardsGot=0; doorOpen=false;
+  level = 1;                        // v3.9 — a new run always starts on floor one
+  shardsGot=0; doorOpen=false; pillsHeld=0;   // v3.9 — fresh floor, and empty pockets
   spawnPack(); faceMesh.visible=false; scaring=0;
   flashV=0; glitch=0; proximity=0; heartbeatBoost=0;
   dying=0; deadSnap=false; clearDeathScene();
@@ -3184,6 +3187,28 @@ document.getElementById('title').addEventListener('click', ()=>{
 document.getElementById('pause').addEventListener('click', ()=>{
   if(fsPref && !fsOn()) setFullscreen(true);   // keep the default: an Esc exit shouldn't stick
   canvas.requestPointerLock();
+});
+// v3.9 — the pause screen grows two escape hatches: start the run over, or walk out to the title
+document.getElementById('pauseRestart').addEventListener('click', e=>{
+  e.stopPropagation();               // the overlay's own click resumes the watch — this one doesn't
+  if(!A.ctx) A.init();
+  else A.ctx.resume && A.ctx.resume();
+  startGame();
+  state='playing';
+  show(null);
+  if(fsPref && !fsOn()) setFullscreen(true);
+  canvas.requestPointerLock();
+});
+document.getElementById('pauseMenu').addEventListener('click', e=>{
+  e.stopPropagation();
+  state='title';
+  A.droneSet(0); A.pursuitSet(0);    // the drones die with the run
+  A.bellowStop(0.2);                 // and the bellow goes quiet on the way out
+  clearDeathScene();
+  document.getElementById('hud').classList.add('hidden');
+  document.getElementById('camui').classList.add('hidden');
+  document.exitPointerLock && document.exitPointerLock();
+  show('title');
 });
 document.getElementById('deadRetry').addEventListener('click', e=>{
   e.stopPropagation();
