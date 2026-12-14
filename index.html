@@ -63,6 +63,7 @@
     <h2>IT IS STILL OUT THERE</h2>
     <div class="enter">— CLICK TO KEEP WATCHING —</div>
     <button id="setOpenPause" style="margin-top:22px;font:11px ui-monospace,'Courier New',monospace;letter-spacing:5px;padding:10px 26px;background:none;border:1px solid #45413a;color:#8a857a;cursor:pointer;">SETTINGS</button>
+    <button id="dbgOpenPause" style="margin-top:10px;font:11px ui-monospace,'Courier New',monospace;letter-spacing:5px;padding:10px 26px;background:none;border:1px solid #3d4a3d;color:#7d9a7d;cursor:pointer;">DEBUG</button>
   </div>
 
   <div id="settings" class="overlay hidden">
@@ -81,6 +82,35 @@
       </div>
     </div>
     <div class="enter" id="setBack" style="cursor:pointer;">— BACK —</div>
+  </div>
+
+  <div id="dbgmenu" class="overlay hidden">
+    <h1 style="font-size:30px;letter-spacing:16px;color:#9fb89f;">DEBUG</h1>
+    <h2 style="color:#6f7a6f;">THE FLOOR IS LISTENING</h2>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:26px;font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;color:#8a857a;">
+      <div style="display:flex;gap:14px;">
+        <button id="dbgGun" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">SPAWN PISTOL</button>
+        <button id="dbgHunt" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">TRIGGER HUNT</button>
+        <button id="dbgLightReset" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #45413a;color:#6f6a5e;cursor:pointer;">RESET LIGHTS</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        AMBIENT
+        <input id="dbgAmb" type="range" min="0" max="200" value="100" style="width:180px;accent-color:#8a857a;">
+        <span id="dbgAmbV" style="color:#d8d2c2;min-width:52px;text-align:center;">100%</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        LAMP CONE
+        <input id="dbgCone" type="range" min="15" max="120" value="55" style="width:180px;accent-color:#8a857a;">
+        <span id="dbgConeV" style="color:#d8d2c2;min-width:52px;text-align:center;">0.55</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        LAMP POWER
+        <input id="dbgFl" type="range" min="0" max="200" value="100" style="width:180px;accent-color:#8a857a;">
+        <span id="dbgFlV" style="color:#d8d2c2;min-width:52px;text-align:center;">100%</span>
+      </div>
+      <div style="font-size:10px;letter-spacing:3px;color:#5a564c;">CHANGES APPLY LIVE · RESET ON RELOAD</div>
+    </div>
+    <div class="enter" id="dbgBack" style="cursor:pointer;margin-top:20px;">— BACK —</div>
   </div>
 
   <div id="dead" class="overlay hidden">
@@ -409,10 +439,14 @@ function placeBloodDecals(){
 let worldGroup = null;
 
 // ----------------------------- lights ----------------------------
-const hemi = new THREE.HemisphereLight(0x343a4c, 0x0d0d10, 0.95);
+const HEMI_BASE = 0.95, AMB_BASE = 0.62;
+let lightScale = 1;                        // v3.3 debug panel — ambient level multiplier
+const hemi = new THREE.HemisphereLight(0x343a4c, 0x0d0d10, HEMI_BASE);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x272b38, 0.62);
+const amb = new THREE.AmbientLight(0x272b38, AMB_BASE);
 scene.add(amb);
+function applyLightScale(){ hemi.intensity = HEMI_BASE*lightScale; amb.intensity = AMB_BASE*lightScale; }
+let flashScale = 1;                        // v3.3 debug panel — lamp power multiplier
 
 const flash = new THREE.SpotLight(0xffe9c4, 62, 34, 0.55, 0.42, 1.6);
 flash.userData.on = true;
@@ -727,12 +761,7 @@ function pillCount(){ return pills.filter(p=>!p.mesh.userData.taken).length; }
 // ----------------------------- the pistol (v2) ---------------------------
 // rare. one shot, one wound. the bullet is spent whether it hits or misses.
 const gunMat = new THREE.MeshLambertMaterial({color:0x2a2a2e}); ps1ify(gunMat);
-function setupGun(){
-  if(gun && worldGroup){ worldGroup.remove(gun); }
-  gun = null; gunHeld = false; gunFlashT = 0;      // a fresh floor, a clean chamber (v3.2 bugfix)
-  if(Math.random() > 0.32) return;                 // most floors it simply is not there
-  const cells = floorCells();
-  if(!cells.length) return;
+function makeGunGroup(){
   const g = new THREE.Group();
   const box=(w,h,d)=> new THREE.Mesh(new THREE.BoxGeometry(w,h,d), gunMat);
   const slide  = box(0.16,0.10,0.52); slide.position.set(0,0.14,0.05); g.add(slide);
@@ -740,15 +769,38 @@ function setupGun(){
   const grip   = box(0.11,0.30,0.14); grip.position.set(0,-0.12,-0.16); grip.rotation.x=0.28; g.add(grip);
   const barrel = box(0.05,0.05,0.10); barrel.position.set(0,0.13,0.34); g.add(barrel);
   g.add(new THREE.PointLight(0xd8c8a0, 0.9, 4.5, 2));
+  g.userData.taken = false;
+  return g;
+}
+function setupGun(){
+  if(gun && worldGroup){ worldGroup.remove(gun); }
+  gun = null; gunHeld = false; gunFlashT = 0;      // a fresh floor, a clean chamber (v3.2 bugfix)
+  if(Math.random() > 0.32) return;                 // most floors it simply is not there
+  const cells = floorCells();
+  if(!cells.length) return;
+  const g = makeGunGroup();
   let x = 0, z = 0, guard = 0;
   [x,z] = cells[(Math.random()*cells.length)|0];
   const pcx = Math.floor(player.x/C), pcz = Math.floor(player.z/C);
   while(Math.abs(x-pcx)<3 && Math.abs(z-pcz)<3 && guard++<80){ [x,z]=cells[(Math.random()*cells.length)|0]; }
   g.position.set(cellX(x), 0.75, cellZ(z));
   g.rotation.y = rand(0, Math.PI*2);
-  g.userData.taken = false;
   worldGroup.add(g);
   gun = g;
+}
+// v3.3 debug panel — drop a fresh pistol at the player's feet (picked up on the next frame)
+function dbgSpawnGun(){
+  if(!worldGroup) return;
+  if(gun){ worldGroup.remove(gun); }
+  gunHeld = false; gunFlashT = 0;
+  const g = makeGunGroup();
+  g.position.set(player.x, 0.75, player.z);
+  g.rotation.y = rand(0, Math.PI*2);
+  worldGroup.add(g);
+  gun = g;
+  updateHUD();
+  say('DEBUG · PISTOL AT YOUR FEET', 2.2);
+  dbgLog('debug: pistol spawned at player');
 }
 
 // ----------------------------- the figure ------------------------
@@ -890,6 +942,17 @@ function applyFigureLevel(){
   const tm = Math.min(1, (level-1)/8);
   figLevel.eyeBase = (tm < 0.5 ? c1.clone().lerp(c2, tm*2) : c2.clone().lerp(c3, (tm-0.5)*2));
   for(const F of figures) F.mesh.userData.eyes[2].color.copy(figLevel.eyeBase);
+}
+
+// v3.3 debug panel — condense the whole pack right now (join timers fire next frame)
+function dbgHunt(){
+  if(!figures.length){ say('DEBUG · NO PACK ON THIS FLOOR', 2.2); return; }
+  let n = 0;
+  for(const F of figures){
+    if(!F.st.active){ F.st.vanishT = 0.01; n++; }
+  }
+  say('DEBUG · THEY ARE COMING', 2.6);
+  dbgLog('debug: hunt triggered — '+n+' figure(s) condensing');
 }
 
 // ----------------------------- debug mode (O key) -----------------------------
@@ -2066,7 +2129,7 @@ function updateHUD(){
 }
 
 function show(id){
-  ['title','pause','dead','win','levelup','settings'].forEach(n=>
+  ['title','pause','dead','win','levelup','settings','dbgmenu'].forEach(n=>
     document.getElementById(n).classList.add('hidden'));
   if(id) document.getElementById(id).classList.remove('hidden');
 }
@@ -2730,6 +2793,28 @@ document.getElementById('setOpenPause').addEventListener('click', e=>{ e.stopPro
 camera.fov = fov; camera.updateProjectionMatrix();
 document.getElementById('fovVal').textContent = fov;
 
+// ----------------------------- v3.3 debug panel ---------------------------
+// pause-menu actions: spawn the pistol, trigger the hunt, live light controls.
+// session-only — nothing here persists; reload restores defaults.
+document.getElementById('dbgOpenPause').addEventListener('click', e=>{ e.stopPropagation(); show('dbgmenu'); });
+document.getElementById('dbgBack').addEventListener('click', e=>{ e.stopPropagation(); show('pause'); });
+document.getElementById('dbgGun').addEventListener('click', e=>{ e.stopPropagation(); dbgSpawnGun(); });
+document.getElementById('dbgHunt').addEventListener('click', e=>{ e.stopPropagation(); dbgHunt(); });
+const dbgAmbEl = document.getElementById('dbgAmb'), dbgConeEl = document.getElementById('dbgCone'), dbgFlEl = document.getElementById('dbgFl');
+const dbgAmbV = document.getElementById('dbgAmbV'), dbgConeV = document.getElementById('dbgConeV'), dbgFlV = document.getElementById('dbgFlV');
+dbgAmbEl.addEventListener('input', ()=>{ lightScale = dbgAmbEl.value/100; applyLightScale(); dbgAmbV.textContent = dbgAmbEl.value+'%'; });
+dbgConeEl.addEventListener('input', ()=>{ flash.angle = dbgConeEl.value/100; dbgConeV.textContent = (dbgConeEl.value/100).toFixed(2); });
+dbgFlEl.addEventListener('input', ()=>{ flashScale = dbgFlEl.value/100; dbgFlV.textContent = dbgFlEl.value+'%'; });
+document.getElementById('dbgLightReset').addEventListener('click', e=>{
+  e.stopPropagation();
+  lightScale = 1; flashScale = 1;
+  applyLightScale();
+  flash.angle = 0.55;
+  dbgAmbEl.value = 100; dbgConeEl.value = 55; dbgFlEl.value = 100;
+  dbgAmbV.textContent = '100%'; dbgConeV.textContent = '0.55'; dbgFlV.textContent = '100%';
+  dbgLog('debug: lights reset to defaults');
+});
+
 // ----------------------------- update ----------------------------
 const tmpV = new THREE.Vector3();
 let last = performance.now();
@@ -2816,7 +2901,7 @@ function update(dt, t){
     blackoutT -= dt;
     fi *= Math.max(0.05, blackoutT > 1.2 ? (blackoutT-1.2)/0.8 : Math.min(1, blackoutT/0.6));
   }
-  flash.intensity = fi;
+  flash.intensity = fi * flashScale;
 
   // ----- sanity -----
   if(state==='playing'){
