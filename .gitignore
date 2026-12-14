@@ -1,3 +1,4 @@
 test_*
-_rt_test.html
+_rt_*.html
+_gen_*.py
 .DS_Store
