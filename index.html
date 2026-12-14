@@ -107,6 +107,7 @@
 </div>
 
 <div id="fadeBlack" style="position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:9;"></div>
+<div id="redTint" style="position:fixed;inset:0;background:radial-gradient(ellipse at center, rgba(140,10,12,.32), rgba(74,2,4,.62));opacity:0;pointer-events:none;z-index:8;"></div>
 
 <script src="three.min.js"></script>
 <script>
@@ -133,7 +134,7 @@ renderer.setPixelRatio(1);
 
 const scene  = new THREE.Scene();
 scene.background = new THREE.Color(0x040406);
-scene.fog = new THREE.Fog(0x060609, 1.6, 32);
+scene.fog = new THREE.Fog(0x0b0b11, 4.5, 40);
 
 const BASE_H = 240;                       // PS1-ish internal resolution (height)
 let resW = 426, resH = BASE_H;
@@ -245,7 +246,7 @@ const postMat   = new THREE.ShaderMaterial({
       col += vec3(-0.04, 0.055, 0.015) * mad*mad;
       col += (bayer(gl_FragCoord.xy) - 7.5) / 16.0 * 0.055;      // ordered dither
       vec2 q = uv - 0.5;
-      col *= 1.0 - dot(q,q)*(0.9 + mad*1.05);                     // vignette (tightens as the mind slips)
+      col *= 1.0 - dot(q,q)*(0.72 + mad*0.95);                     // vignette (tightens as the mind slips)
       col += (noise(uv*uRes*0.5 + vec2(uTime*61.0, uTime*47.0)) - 0.5) * (0.06 + mad*0.11); // grain
       col = mix(col, vec3(0.98,0.97,0.94), uFlash);
       gl_FragColor = vec4(max(col,0.0),1.0);
@@ -408,9 +409,9 @@ function placeBloodDecals(){
 let worldGroup = null;
 
 // ----------------------------- lights ----------------------------
-const hemi = new THREE.HemisphereLight(0x2a2e3a, 0x0a0a0c, 0.75);
+const hemi = new THREE.HemisphereLight(0x343a4c, 0x0d0d10, 0.95);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x20222c, 0.5);
+const amb = new THREE.AmbientLight(0x272b38, 0.62);
 scene.add(amb);
 
 const flash = new THREE.SpotLight(0xffe9c4, 62, 34, 0.55, 0.42, 1.6);
@@ -949,7 +950,7 @@ function toggleDebug(){
     if(dbgGroup) dbgGroup.visible = false;
     if(dbgPanel) dbgPanel.style.display = 'none';
     if(dbgLight) scene.remove(dbgLight);          // full light off
-    scene.fog = new THREE.Fog(0x060609, 1.6, 32);   // restore
+    scene.fog = new THREE.Fog(0x0b0b11, 4.5, 40);   // restore
     // switch wireframe back off on everything (world + figures)
     const clearwf = m => { if(m && 'wireframe' in m) m.wireframe = false; };
     if(worldGroup) worldGroup.traverse(o=>{ if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(clearwf); });
@@ -1638,6 +1639,61 @@ const A = {
       sp.connect(hp); hp.connect(seg); seg.connect(sg); sp.start(tt); sp.stop(tt+0.04);
     }
   },
+  // death stinger — the face-lunge: a metallic stab + a sub-bass drop
+  stinger(){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const g=this.out(0,0.95);
+    const bp=n.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=this.pw(1500,0.18); bp.Q.value=1.1;
+    const sg=n.createGain(); sg.gain.setValueAtTime(0,t);
+    sg.gain.linearRampToValueAtTime(1.15,t+0.008);
+    sg.gain.exponentialRampToValueAtTime(0.001,t+0.34);
+    bp.connect(sg); sg.connect(g);
+    for(let i=0;i<4;i++){
+      const o=this.osc('square', this.pw(740+i*310, 0.03));
+      o.frequency.exponentialRampToValueAtTime(this.pw(500+i*170,0.03), t+0.32);
+      const og=n.createGain(); og.gain.value=0.15;
+      o.connect(og); og.connect(bp); o.start(t); o.stop(t+0.36);
+    }
+    const s=this.src(); const hp=n.createBiquadFilter();
+    hp.type='highpass'; hp.frequency.value=this.pw(2400,0.12);
+    const eg=n.createGain(); eg.gain.setValueAtTime(0.9,t);
+    eg.gain.exponentialRampToValueAtTime(0.001,t+0.15);
+    s.connect(hp); hp.connect(eg); eg.connect(g); s.start(t); s.stop(t+0.17);
+    const o=this.osc('sine', this.pw(130,0.05));
+    o.frequency.exponentialRampToValueAtTime(this.pw(27,0.04), t+0.78);
+    const og=n.createGain(); og.gain.setValueAtTime(0.85,t);
+    og.gain.exponentialRampToValueAtTime(0.001,t+0.95);
+    o.connect(og); og.connect(g); o.start(t); o.stop(t+1.0);
+  },
+  // wet tear — the severing: a ripping sweep + wet crunch grains + a wet snap
+  wetTear(){
+    if(!this.ctx) return;
+    const n=this.ctx, t=n.currentTime;
+    const g=this.out(0,0.7);
+    const s=this.src(); const lp=n.createBiquadFilter();
+    lp.type='lowpass'; lp.frequency.setValueAtTime(this.pw(1600,0.15),t);
+    lp.frequency.exponentialRampToValueAtTime(this.pw(230,0.2),t+0.55);
+    const eg=n.createGain(); eg.gain.setValueAtTime(0.9,t);
+    eg.gain.exponentialRampToValueAtTime(0.001,t+0.6);
+    s.connect(lp); lp.connect(eg); eg.connect(g); s.start(t); s.stop(t+0.65);
+    for(let i=0;i<7;i++){
+      const tt=t+0.03+i*0.045+Math.random()*0.03;
+      const sp=this.src(); const bp=n.createBiquadFilter();
+      bp.type='bandpass'; bp.Q.value=2.5;
+      bp.frequency.setValueAtTime(this.pw(500+i*90, 0.45),tt);
+      bp.frequency.exponentialRampToValueAtTime(this.pw(150,0.3),tt+0.09);
+      const sg=this.out(0,0.15);
+      const seg=n.createGain(); seg.gain.setValueAtTime(0.5,tt);
+      seg.gain.exponentialRampToValueAtTime(0.001,tt+0.1);
+      sp.connect(bp); bp.connect(seg); seg.connect(sg); sp.start(tt); sp.stop(tt+0.12);
+    }
+    const o=this.osc('sine', this.pw(110));
+    o.frequency.exponentialRampToValueAtTime(this.pw(29),t+0.5);
+    const og=n.createGain(); og.gain.setValueAtTime(0.7,t);
+    og.gain.exponentialRampToValueAtTime(0.001,t+0.55);
+    o.connect(og); og.connect(g); o.start(t); o.stop(t+0.6);
+  },
   // gunshot — a hard close crack: noise snap + sub thump + ring
   gunshot(pan=0){
     if(!this.ctx) return;
@@ -2096,7 +2152,8 @@ const limbMatS = new THREE.MeshLambertMaterial({color:0x6e5347}); ps1ify(limbMat
 const limbMatB = new THREE.MeshLambertMaterial({color:0x9c937f}); ps1ify(limbMatB);  // bone
 
 const deathScene = { active:false, t:0, x:0, z:0, yaw:0, pitch:0,
-                     objs:[], pools:[], stage2:false, sunk:false, shown:false };
+                     objs:[], pools:[], stage2:false, sunk:false, shown:false,
+                     fig:null, head:null, faceX:0, faceY:0, faceZ:0, _v:null };
 
 function addDeathObj(o){ deathScene.objs.push(o); worldGroup.add(o); return o; }
 
@@ -2107,11 +2164,14 @@ function clearDeathScene(){
   deathScene.pools.length = 0;
   deathScene.active = false; deathScene.t = 0;
   deathScene.stage2 = deathScene.sunk = deathScene.shown = false;
+  deathScene.fig = null; deathScene.head = null;
   goreParts.length = 0;
   const lb = document.getElementById('lensBlood');
   if(lb) lb.innerHTML = '';
   const fb = document.getElementById('fadeBlack');
   if(fb) fb.style.opacity = '0';
+  const rt = document.getElementById('redTint');
+  if(rt) rt.style.opacity = '0';
 }
 
 // blood pool — a dark stain that keeps spreading on the floor
@@ -2237,39 +2297,92 @@ function spawnGore(){
   }
 }
 
-// the severed view — it wrenched loose, rises, hangs above the body, then sinks
+// blood geysers from the neck — thrown everywhere
+function bloodBurst(x, z){
+  const n = 14 + ((Math.random()*6)|0);
+  for(let i=0;i<n;i++){
+    const m = new THREE.Mesh(goreGeo, Math.random()<0.8 ? goreMatR : goreMatB);
+    m.position.set(x + rand(-0.2,0.2), 1.3 + Math.random()*0.7, z + rand(-0.2,0.2));
+    m.scale.setScalar(rand(0.8, 2.2));
+    m.rotation.set(Math.random()*3, Math.random()*3, Math.random()*3);
+    worldGroup.add(m);
+    const a = Math.random()*Math.PI*2, s = rand(1.0, 4.0);
+    goreParts.push({
+      m, limb:false, hit:false,
+      v: new THREE.Vector3(Math.cos(a)*s, rand(2.8, 7.0), Math.sin(a)*s),
+      r: new THREE.Vector3(rand(-14,14), rand(-14,14), rand(-14,14)),
+      life: rand(5, 9)
+    });
+  }
+}
+
+// the severing — the head comes off the neck; the view is inside it now
+function severHead(){
+  const ds = deathScene;
+  const F = ds.fig;
+  if(!F) return;
+  const P = F.mesh.userData.parts;
+  P.neck.visible = false;                        // the real head is gone
+  const gib = new THREE.Group();
+  const hb = new THREE.Mesh(
+    new THREE.BoxGeometry(0.27, 0.7, 0.36),
+    new THREE.MeshLambertMaterial({color:0xb4ae9f})
+  );
+  ps1ify(hb.material);
+  gib.add(hb);
+  const hp = new THREE.Vector3();
+  F.mesh.userData.eyes[0].getWorldPosition(hp);  // where the face was
+  gib.position.copy(hp);
+  F.mesh.getWorldQuaternion(gib.quaternion);
+  worldGroup.add(gib);
+  ds.head = gib;
+  // it flies off the neck — backward, up, spinning
+  const away = new THREE.Vector3().subVectors(gib.position, camera.position);
+  away.y = 0;
+  if(away.lengthSq() < 0.001) away.set(0, 0, 1);
+  away.normalize().multiplyScalar(rand(2.0, 3.2));
+  goreParts.push({
+    m: gib, limb:false, head:true, hit:false,
+    v: new THREE.Vector3(away.x, rand(3.6, 4.8), away.z),
+    r: new THREE.Vector3(rand(-10,10), rand(-7,7), rand(-10,10)),
+    life: 999
+  });
+  // the neck opens — blood geysers
+  bloodBurst(hp.x, hp.z);
+}
+
+// the severed view — phase 1 is locked on the face; phase 2 rides the gib head
 function deathCamera(t){
   const ds = deathScene;
   const e = ds.t;
-  let cx=ds.x, cy=1.62, cz=ds.z, rp=ds.pitch, ry=ds.yaw, roll=0;
   if(e < 0.8){
-    // the tearing — the view is wrenched, the world rips
+    // the face-lunge — the view is wrenched, locked on, shaking
     const k = e/0.8;
-    const sh = 0.16*(1-k*0.6);
-    cx += (Math.random()-0.5)*sh; cy += (Math.random()-0.5)*sh + k*k*0.35; cz += (Math.random()-0.5)*sh;
-    roll = Math.sin(e*43)*0.07;
-    ry += Math.sin(e*29)*0.06;
-    rp += k*0.12;
-  } else {
-    // severed — the view lifts off and hangs above, looking down at the parts
-    const k = Math.min(1, (e-0.8)/2.6);
-    const ease = 1 - Math.pow(1-k, 2);
-    cy = 1.97 + ease*2.1;                                   // drifts up to ~4.1
-    cx += Math.sin(t*0.7)*0.12*ease;
-    cz += Math.cos(t*0.55)*0.12*ease;
-    rp = ds.pitch*(1-ease) + (-1.05 - 0.12*Math.sin(t*0.4))*ease;   // nose dives to the floor
-    ry = ds.yaw + Math.sin(t*0.3)*0.08*ease;
-    roll = Math.sin(t*0.8)*0.06*ease;
-    if(e > 3.8){
-      // the view sinks — the dark closes in
-      const k2 = Math.min(1, (e-3.8)/1.4);
-      cy -= k2*3.3;
-      rp += k2*0.8;
-      roll += k2*0.3;
-    }
+    const sh = 0.2*(1-k*0.55);
+    const cx = ds.x + (Math.random()-0.5)*sh;
+    const cy = 1.62 + (Math.random()-0.5)*sh;
+    const cz = ds.z + (Math.random()-0.5)*sh;
+    camera.position.set(cx, cy, cz);
+    const dx = ds.faceX-cx, dy = ds.faceY-cy, dz = ds.faceZ-cz;
+    const hl = Math.hypot(dx, dz) || 1;
+    camera.rotation.set(
+      Math.atan2(dy, hl) + Math.sin(e*31)*0.05 + (Math.random()-0.5)*0.04,
+      Math.atan2(-dx, -dz) + Math.sin(e*27)*0.05 + (Math.random()-0.5)*0.04,
+      Math.sin(e*43)*0.09
+    );
+    return;
   }
-  camera.position.set(cx, cy, cz);
-  camera.rotation.set(rp, ry, roll);
+  const hd = ds.head;
+  if(hd){
+    // severed — the view is inside the head: first-person from the gib, tumbling
+    camera.position.copy(hd.position);
+    camera.rotation.set(hd.rotation.x, hd.rotation.y, hd.rotation.z);
+    return;
+  }
+  // no figure to take (debug kill) — the old wrench: the view falls where it stood
+  const k = Math.min(1, (e-0.8)/3.0);
+  camera.position.set(ds.x + Math.sin(t*0.7)*0.1*k, 1.62 - k*1.15, ds.z + Math.cos(t*0.55)*0.1*k);
+  camera.rotation.set(ds.pitch*(1-k) - k*0.55, ds.yaw, Math.sin(t*2)*0.05*(1-k));
 }
 
 // the death sequence driver — runs every frame while state==='dead'
@@ -2278,6 +2391,29 @@ function deathTick(dt, t){
   ds.t += dt;
   const e = ds.t;
   glitch = Math.max(glitch, e < 0.8 ? 0.9 : 0.35);          // the signal tears, but stays watchable
+  // ----- phase 1: the face lunges in — the view is locked onto it -----
+  if(e < 0.8 && ds.fig){
+    const F = ds.fig, P = F.mesh.userData.parts, fv = ds._v;
+    const k1 = Math.min(1, e/0.2);
+    P.neck.rotation.x = 0.9 + (0.02 - 0.9)*k1;      // the head lifts — it never does this
+    P.neck.rotation.z = 0;
+    P.torso.rotation.x = 0.42 + (0.06 - 0.42)*k1;   // it rears up over you
+    const kl = clamp((e - 0.1)/0.42, 0, 1);
+    const dist = 0.95 - 0.3*kl*kl;                  // the face rushes in
+    ds.faceX = ds.x + fv.x*dist;
+    ds.faceY = 1.56;
+    ds.faceZ = ds.z + fv.z*dist;
+    // place + align: the eyes land exactly on the face target, whatever its scale
+    F.mesh.position.set(ds.x + fv.x*1.3, 0, ds.z + fv.z*1.3);
+    F.mesh.lookAt(ds.x, 0, ds.z);
+    F.mesh.updateMatrixWorld(true);
+    ds._v2 = ds._v2 || new THREE.Vector3();
+    F.mesh.userData.eyes[0].getWorldPosition(ds._v2);
+    F.mesh.position.x += ds.faceX - ds._v2.x;
+    F.mesh.position.y += ds.faceY - ds._v2.y;
+    F.mesh.position.z += ds.faceZ - ds._v2.z;
+    F.mesh.updateMatrixWorld(true);
+  }
   // flesh and bone in flight — first impact leaves a stain and feeds the pool
   for(let i=goreParts.length-1;i>=0;i--){
     const g = goreParts[i];
@@ -2286,6 +2422,7 @@ function deathTick(dt, t){
     g.m.rotation.x += g.r.x*dt;
     g.m.rotation.y += g.r.y*dt;
     g.m.rotation.z += g.r.z*dt;
+    if(g.head) g.r.multiplyScalar(Math.max(0, 1 - dt*0.55));   // the tumble slows as it flies
     if(g.m.position.y < 0.05){
       g.m.position.y = 0.05;
       if(!g.hit){
@@ -2310,15 +2447,21 @@ function deathTick(dt, t){
   for(const p of ds.pools){
     if(p.scale.x < p.userData.target) p.scale.setScalar(Math.min(p.userData.target, p.scale.x + dt*0.9));
   }
-  // the tear completes — the view comes loose, blood hits the lens and the walls
+  // the tear completes — the head comes off, the view goes with it
   if(!ds.stage2 && e >= 0.8){
     ds.stage2 = true;
-    A.screech();
+    A.wetTear();
     A.droneSet(0);
     flashV = Math.max(flashV, 0.9);
     glitch = 1.1;
     splatWalls(Math.floor(ds.x/C), Math.floor(ds.z/C));
     lensSplat();
+    severHead();
+  }
+  // the red — the screen fills with it while the head tumbles
+  if(ds.stage2){
+    const rt = document.getElementById('redTint');
+    if(rt) rt.style.opacity = String(Math.min(0.6, (e-0.8)*1.1));
   }
   // the dark closes in, then the death screen — it waits for you
   if(e > 4.0){
@@ -2337,22 +2480,27 @@ function killPlayer(){
   state='dead';
   dying = 0;
   deadSnap = false;
-  // it closes the last distance — you see it before you understand
+  // it closes the last distance — the face fills the view before you understand
   let near = null, nd = Infinity;
   for(const F of figures){
     const d = Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z);
     if(d < nd){ nd = d; near = F; }
   }
+  const fw = camForward();
+  const fwl = Math.hypot(fw.x, fw.z) || 1;
+  const fx = fw.x/fwl, fz = fw.z/fwl;                 // horizontal forward of the view
+  deathScene.fig = near;
+  deathScene.faceX = player.x + fx*0.95;
+  deathScene.faceY = 1.56;
+  deathScene.faceZ = player.z + fz*0.95;
+  deathScene._v = new THREE.Vector3(fx, 0, fz);
   if(near){
-    const fp = near.mesh.position;
-    const dx = player.x - fp.x, dz = player.z - fp.z;
-    const dl = Math.hypot(dx, dz) || 1;
-    fp.x = player.x - (dx/dl)*1.25;
-    fp.z = player.z - (dz/dl)*1.25;
+    near.mesh.position.set(player.x + fx*1.3, 0, player.z + fz*1.3);
+    near.mesh.lookAt(player.x, 0, player.z);          // local +z (the face) turns to you
     near.mesh.visible = true;
   }
   A.pursuitHard();
-  A.tear();
+  A.stinger();                                        // the metallic stab — it sees you
   // set the severing: the view is torn out of the body, right here
   deathScene.active = true;
   deathScene.t = 0;
