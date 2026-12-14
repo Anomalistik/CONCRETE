@@ -29,7 +29,7 @@ That's it — the game ships with a local copy of three.js and works straight fr
 | `W A S D` + mouse | Move / look |
 | `F` | Flashlight |
 | `E` | Take a pill (+55 sanity — they're scarce) |
-| `LMB` | Fire the pistol — *if* you find one. One bullet: it wounds the figure, and the wound buys you ~20 seconds before it closes and the hunt starts again. |
+| `LMB` | Fire the pistol — *if* you find one. One bullet: it wounds the figure, and the wound buys you ~20 seconds before it closes and the hunt starts again. The wounded figure sprints out of your sight and re-condenses somewhere else on the level — the hunt gets a breather. |
 | `M` | Mute |
 | `O` | Visual debug mode |
 | `Esc` | Pause / release mouse |
@@ -55,14 +55,15 @@ Debug events (force any sanity event while playing):
 - **Procedural facility** — a new maze every run; dim shard guides point the way to the exit door
 - **Sanity system** — creeping dread events as it falls; the facility reacts to you
 - **Sanity hallucinations** — four low-poly horror faces, embedded as data URIs, that strobe, ghost, and slam into view a split-second in front of you when your mind frays
-- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure flees — and leaves a trail of blood on the floor that stays behind as evidence, even after you die. When one goes extra aggressive, a bellow roars over the hunt — a seamless scream loop, engineered and embedded as a WAV data URI.
+- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure sprints — genuinely fast, breaking your line of sight — then re-condenses somewhere else on the level, and the hunt waits it out for a while before it announces itself again. It leaves a trail of blood on the floor that stays behind as evidence, even after you die. When one goes extra aggressive, a bellow roars over the hunt — a seamless scream loop, engineered and embedded as a WAV data URI, that creeps higher in pitch the closer and faster it comes for you
 - **Endless escalation** — opening the exit door is not an ending. The facility just gets worse.
 - **All audio synthesized** — every sound effect is generated live with WebAudio oscillators and noise. The one exception is the bellow: a single scream sample, processed into a seamless loop and embedded as a WAV data URI
-- **Debug action panel** — spawn a pistol, trigger a hunt, or tune ambient/lamp brightness from the pause menu; `H`–`N` and `1`–`4` force any sanity event, including each hallucination face
+- **Dim ceiling lights** — small cold lamps dot the concrete throughout the level, just enough to read the walls by and tell one corridor from the next
+- **Debug action panel** — spawn a pistol, trigger a hunt, or tune ambient/lamp brightness from the pause menu; `H`–`N` and `1`–`4` force any sanity event, including each hallucination face. A sound-check grid lets you audition every single sound in the game — each button plays it and says what it is
 
 ## Tech notes
 
-- The entire game is one `index.html` (~3,900 lines) plus a bundled `three.min.js` (three.js r160, UMD build — required so the game runs from `file://` with no server)
+- The entire game is one `index.html` (~4,000 lines) plus a bundled `three.min.js` (three.js r160, UMD build — required so the game runs from `file://` with no server)
 - No external assets and no network fetches at all: geometry, textures, and all sound are generated at runtime; every binary asset is embedded as a data URI — the title font ("About Dead" by Paula Baptista & Bruno Breda, 100% free license, subset to woff2), the four hallucination faces (posterized to PS1-style 8-bit PNG), and the bellow loop (WAV) — so the game runs fully offline from `file://`
 - No build step, no dependencies, no frameworks
 

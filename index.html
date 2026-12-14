@@ -109,6 +109,11 @@
         <input id="dbgFl" type="range" min="0" max="200" value="100" style="width:180px;accent-color:#8a857a;">
         <span id="dbgFlV" style="color:#d8d2c2;min-width:52px;text-align:center;">100%</span>
       </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:10px;">
+        <div style="color:#6f7a6f;font-size:10px;letter-spacing:4px;">SOUND CHECK — EVERY VOICE IN THE BUILDING</div>
+        <div id="dbgSounds" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:620px;max-height:30vh;overflow-y:auto;"></div>
+        <div id="dbgSoundLabel" style="min-height:15px;color:#d8d2c2;font-size:11px;letter-spacing:2px;text-align:center;">CLICK A BUTTON — IT PLAYS AND SAYS WHAT IT IS</div>
+      </div>
       <div style="font-size:10px;letter-spacing:3px;color:#5a564c;">CHANGES APPLY LIVE · RESET ON RELOAD</div>
     </div>
     <div class="enter" id="dbgBack" style="cursor:pointer;margin-top:20px;">— BACK —</div>
@@ -761,6 +766,9 @@ function setupCeilingLights(){
 // giving you back the dark. sparse on purpose: a glimmer here and there, never
 // a lit room. they run on the building's own circuit — blackouts take your
 // lamp, not these.
+// v3.8 — the dark between them was too absolute. coverage roughly doubled
+// (density 13%→24%, spacing 5→4 cells, reach 8.5→9.5) so a faint glimmer
+// follows you through the whole facility. still nightlights — never a lit room.
 let ambLights = [];
 const ambFixGeo = new THREE.BoxGeometry(0.34, 0.07, 0.14);
 const ambGlowGeo = new THREE.PlaneGeometry(0.28, 0.09);
@@ -773,11 +781,11 @@ function setupAmbientLights(){
   // shuffle, then greedily take cells that are far apart — sparseness is the point
   const pool = cells.slice();
   for(let i=pool.length-1;i>0;i--){ const j=(Math.random()*(i+1))|0; const tmp=pool[i]; pool[i]=pool[j]; pool[j]=tmp; }
-  const want = Math.max(5, Math.round(cells.length*0.13));
+  const want = Math.min(28, Math.max(8, Math.round(cells.length*0.24)));   // v3.8 — denser, capped for the shader
   const chosen = [];
   for(const [x,z] of pool){
     if(chosen.length >= want) break;
-    if(chosen.every(([cx,cz]) => Math.abs(cx-x)+Math.abs(cz-z) >= 5)) chosen.push([x,z]);
+    if(chosen.every(([cx,cz]) => Math.abs(cx-x)+Math.abs(cz-z) >= 4)) chosen.push([x,z]);   // v3.8 — 4, was 5
   }
   for(const [x,z] of chosen){
     const px = cellX(x), pz = cellZ(z);
@@ -788,7 +796,7 @@ function setupAmbientLights(){
     glow.rotation.x = Math.PI/2;
     glow.position.set(px, WH-0.08, pz);
     worldGroup.add(glow);
-    const light = new THREE.PointLight(0x93a7bb, 0.9 + Math.random()*0.5, 8.5, 1.9);   // a nightlight, not a lamp
+    const light = new THREE.PointLight(0x93a7bb, 0.9 + Math.random()*0.5, 9.5, 1.9);   // a nightlight, not a lamp — v3.8 reach 8.5→9.5
     light.position.set(px, WH-0.35, pz);
     worldGroup.add(light);
     ambLights.push({light, base:light.intensity, phase:Math.random()*Math.PI*2, dipT:0});
@@ -1078,7 +1086,7 @@ function spawnFigure(vanishT){
     stareT:0,
     pitch: rand(0.88, 1.14),    // v2.3 — each mourner has a different weight; you can hear which one
     voice: makeVoice(), screamT: rand(1.5, 4),   // v3.6 — its own hunt scream, on its own clock
-    wounded:false, fleeT:0, dripT:0, healT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail; v3.5 — the wound closes on its own
+    wounded:false, fleeT:0, dripT:0, healT:0, calmT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail; v3.5 — the wound closes on its own; v3.8 — the calm after a shot: it's regrouping elsewhere
   };
   mesh.userData.eyes[2].color.copy(figLevel.eyeBase);
   const F = { mesh, st };
@@ -1593,6 +1601,14 @@ const A = {
       g.gain.exponentialRampToValueAtTime(0.0001, t+fade);
       s.stop(t+fade+0.05);
     }catch(e){ try{s.stop();}catch(e2){} }
+  },
+  // v3.8 — the closer it is, the faster it charges: the bellow's pitch creeps up
+  // with it. playbackRate on a looping buffer shifts pitch without breaking the
+  // seamless loop — and at 1.10 it's only ~1.7 semitones up: a creep, not a chipmunk.
+  bellowRate(heat){
+    if(!this.ctx || !this.bellowSrc) return;
+    const r = 1 + clamp(heat,0,1)*0.10;
+    try{ this.bellowSrc.playbackRate.setTargetAtTime(r, this.ctx.currentTime, 0.25); }catch(e){}
   },
   // ---- end screens: everything fades to silence. resumeAll() brings the room back ----
   masterFadeTo(target, sec){
@@ -2463,7 +2479,7 @@ function fireGun(){
     dropWoundBlood(hitF.mesh.position.x, hitF.mesh.position.z, 1.7);   // the hole it leaves, right here
     A.wail(A.panFrom(hitF.mesh.position));
     glitch = Math.max(glitch, 0.8);
-    say('IT SCREAMS ONCE — AND RUNS. FOR NOW.', 3.2);
+    say('IT SCREAMS ONCE — AND RUNS. GONE BEFORE YOU BLINK.', 3.2);   // v3.8 — and it won't be waiting where it fell
   } else {
     say('ONE SHOT. IT MAY NOT HAVE HIT.', 3.2);
   }
@@ -2665,6 +2681,50 @@ function healFigure(F){
   F.mesh.userData.eyes[2].color.copy(figLevel.eyeBase);   // the eyes relight
   A.whisper(A.panFrom(F.mesh.position), 0.2);
   dbgLog('#'+figures.indexOf(F)+' wound closed after '+WOUND_HEAL_T+'s → hunting again');
+}
+
+// v3.8 — shot, it doesn't just stagger: it SPRINTS out of your sight, and the moment
+// it's gone it re-condenses somewhere else on the level entirely. fig.calmT is the
+// breather: while it runs, it won't charge, won't reveal itself, won't feed the bellow,
+// and won't even creep along the flow field — it's gathering itself somewhere far off.
+function relocateShotFigure(F){
+  const fig = F.st;
+  const p = new THREE.Vector3(player.x, 0, player.z);
+  let best = null, bestScore = -1;
+  for(const [x,z] of floorCells()){
+    const q = new THREE.Vector3(cellX(x), 0, cellZ(z));
+    const d = q.distanceTo(p);
+    if(d < 5*C) continue;                     // must be far — across the level, not around the corner
+    if(lineOfSight(p, q)) continue;           // and out of view when it lands
+    const score = d + (playerField ? (playerField[x][z] || 0) * C * 0.5 : 0);
+    if(score > bestScore){ bestScore = score; best = {q}; }
+  }
+  if(!best){
+    // fallback — any cell far enough away, LOS or not
+    for(const [x,z] of floorCells()){
+      const q = new THREE.Vector3(cellX(x), 0, cellZ(z));
+      if(q.distanceTo(p) < 4*C) continue;
+      best = {q}; break;
+    }
+  }
+  if(best){
+    F.mesh.position.copy(best.q);
+    F.mesh.position.y = 0;
+    F.mesh.scale.setScalar(0.12);             // it condenses out of the dark — somewhere else
+    F.mesh.visible = true;
+    fig.fleeT = 0;
+    fig.calmT = rand(9, 14);                  // the hunt is delayed — it's regrouping
+    fig.huntT = Math.max(fig.huntT, 18);      // the hunt clock can't expire mid-calm
+    glitch = Math.max(glitch, 0.6);
+    A.whisper(A.panFrom(F.mesh.position), 0.22);
+    A.thump(A.panFrom(F.mesh.position), 0.5, 70, 20);   // a distant impact — it's gone
+    dbgLog('#'+figures.indexOf(F)+' shot → fled out of sight → relocated to ['+best.q.x.toFixed(1)+', '+best.q.z.toFixed(1)+'] d='+best.q.distanceTo(p).toFixed(1)+'m, calm '+fig.calmT.toFixed(0)+'s');
+  } else {
+    // nowhere to run — it just comes apart and goes
+    F.mesh.visible = false;
+    fig.active = false; fig.fleeT = 0; fig.vanishT = rand(5, 9);
+    dbgLog('#'+figures.indexOf(F)+' shot → no escape cell → it comes apart (back in '+fig.vanishT.toFixed(0)+'s)');
+  }
 }
 
 // v3.2 — the trail a wounded figure leaves behind it. deliberately NOT part of
@@ -3224,6 +3284,84 @@ document.getElementById('dbgLightReset').addEventListener('click', e=>{
   dbgLog('debug: lights reset to defaults');
 });
 
+// ----------------------------- v3.8 sound check --------------------------------
+// every voice in the building, on a button: press it, it plays, and the label
+// says what you just heard. the loops (bellow, hunt drone, sanity drone)
+// audition for a few seconds and fade — they never hijack a real run.
+function dbgAudition(name, desc, fn){
+  if(!A.ctx) A.init();
+  if(A.ctx && A.ctx.resume) A.ctx.resume();
+  fn();
+  const el = document.getElementById('dbgSoundLabel');
+  if(el) el.textContent = name + ' — ' + desc;
+  dbgLog('sound check: ' + name + ' — ' + desc);
+}
+let dbgBellowTO = null, dbgDroneTO = null, dbgPursuitTO = null;
+const DBG_SOUNDS = [
+  ['STEP', 'your boot on wet concrete', ()=>A.step(0)],
+  ['THING-STEP', 'heavy footfalls — something else walks', ()=>A.fstep(0, 1, 1)],
+  ['THUMP', 'a low structural thud', ()=>A.thump(0, 0.4, 70, 32)],
+  ['WHISPER', 'a voice just behind the ear', ()=>A.whisper(0)],
+  ['SLAM', 'concrete slamming somewhere close', ()=>A.slam(0)],
+  ['KNOCK', 'knocking — from inside the wall', ()=>A.knock(0)],
+  ['CREAK', 'the building settling, or not', ()=>A.creak(0)],
+  ['STATIC', 'a burst of radio static', ()=>A.staticBurst(0)],
+  ['HEARTBEAT', 'your own heart, too loud', ()=>A.heartbeat(0.3)],
+  ['PICKUP', 'the shard chime', ()=>A.pickup()],
+  ['CLICK', 'a UI tick', ()=>A.click()],
+  ['DOOR', 'a door moving', ()=>A.door()],
+  ['SCREECH', 'something dragged across concrete', ()=>A.screech()],
+  ['LAMP FIZZLE', 'the lamp guttering out', ()=>A.lampFizzle()],
+  ['LAMP TAP', 'tapping the lamp — it answers', ()=>A.lampTap()],
+  ['LAMP BACK', 'the lamp catching again', ()=>A.lampBack()],
+  ['PILLS', 'the pills — sanity, held', ()=>A.pill()],
+  ['SCREAM', "the cry of a mourner", ()=>A.scream(0)],
+  ['TEAR', 'tearing — fabric, or not', ()=>A.tear()],
+  ['STINGER', 'the sting when it sees you', ()=>A.stinger()],
+  ['WET TEAR', 'a wetter tear', ()=>A.wetTear()],
+  ['GUNSHOT', 'one shot. it will never forget', ()=>A.gunshot(0)],
+  ['WAIL', 'a long wail down the hall', ()=>A.wail(0)],
+  ['PICKUP GUN', 'the pistol, taken', ()=>A.pickupGun()],
+  ['DRIP', 'water, somewhere', ()=>A.drip(0)],
+  ['GUST', "air moving where air shouldn't", ()=>A.gust(0)],
+  ['CLANK', 'metal on concrete', ()=>A.clank(0)],
+  ['HUM', 'electrical hum, wrong', ()=>A.hum(0)],
+  ['MAD SCREAM', 'the scream when it goes mad', ()=>A.madScream(0)],
+  ['HUNT SCREAM', "a mourner's own hunt cry", ()=>A.huntScream(0)],
+  ['SWISH', 'the head snapping back into focus', ()=>A.swish()],
+  ['BEACON', 'the exit chime — triangulate it', ()=>A.beacon(0)],
+  ['BELLOW', 'the real scream — loops while it hunts; the pitch climbs as it closes', ()=>{
+    A.bellowEnsure();
+    A.bellowStart(0, 0.4);
+    if(dbgBellowTO) clearTimeout(dbgBellowTO);
+    dbgBellowTO = setTimeout(()=>{
+      if(!A.bellowSrc) A.bellowStart(0, 0.4);   // decode lost the race — one retry
+      dbgBellowTO = setTimeout(()=>A.bellowStop(0.3), 3200);
+    }, 1200);
+  }],
+  ['HUNT DRONE', 'radio static under an active hunt', ()=>{
+    A.pursuitOn(); A.pursuitSet(0.7);
+    if(dbgPursuitTO) clearTimeout(dbgPursuitTO);
+    dbgPursuitTO = setTimeout(()=>A.pursuitHard(), 4000);
+  }],
+  ['SANITY DRONE', "the mind's own drone — rises as sanity sinks", ()=>{
+    A.droneStart(); A.droneSet(0.6);
+    if(dbgDroneTO) clearTimeout(dbgDroneTO);
+    dbgDroneTO = setTimeout(()=>A.droneSet(0), 4000);
+  }],
+];
+{
+  const host = document.getElementById('dbgSounds');
+  for(const [name, desc, fn] of DBG_SOUNDS){
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.dataset.sound = name;
+    b.style.cssText = "font:10px ui-monospace,'Courier New',monospace;letter-spacing:2px;padding:6px 10px;background:none;border:1px solid #45413a;color:#b8b2a2;cursor:pointer;";
+    b.addEventListener('click', e=>{ e.stopPropagation(); dbgAudition(name, desc, fn); });
+    host.appendChild(b);
+  }
+}
+
 // ----------------------------- update ----------------------------
 const tmpV = new THREE.Vector3();
 let last = performance.now();
@@ -3673,6 +3811,16 @@ function update(dt, t){
         fig.healT -= dt;
         if(fig.healT <= 0) healFigure(F);
       }
+      // v3.8 — the calm after the shot: while it's regrouping somewhere else, the hunt waits
+      if(fig.calmT > 0){
+        fig.calmT -= dt;
+        if(fig.calmT <= 0){
+          dbgLog('#'+figures.indexOf(F)+' calm expired → hunting again');
+          A.whisper(A.panFrom(figure.position), 0.18);
+          fig.revealT = Math.min(fig.revealT, rand(2,4));   // it announces itself again, shortly
+          fig.huntT = Math.max(fig.huntT, rand(16,28));
+        }
+      }
       const p = new THREE.Vector3(player.x,0,player.z);
       const f = figure.position;
       const d = p.distanceTo(f);
@@ -3696,6 +3844,8 @@ function update(dt, t){
         // the wound — it runs. for a few seconds it is faster than anything.
         // v3.2 — it picks the open neighbour cell that is FARTHEST from you and keeps
         // running into it. it never freezes against a wall corner anymore.
+        // v3.8 — it sprints, and it prefers cells that BREAK your line of sight:
+        // the moment it's out of view (or the window closes), it's gone — see relocateShotFigure.
         fig.fleeT -= dt;
         fig.dripT -= dt;
         let bx=-1, bz=-1, bd=-Infinity;
@@ -3703,13 +3853,15 @@ function update(dt, t){
           const nx=Math.floor(f.x/C)+dx, nz=Math.floor(f.z/C)+dz;
           if(nx>=0&&nx<GW&&nz>=0&&nz<GH && grid[nx][nz]===0){
             const ddx=cellX(nx)-p.x, ddz=cellZ(nz)-p.z;
-            const s = -(ddx*ddx + ddz*ddz);                    // maximise distance from you
+            let s = -(ddx*ddx + ddz*ddz);                         // maximise distance from you
+            const cq = new THREE.Vector3(cellX(nx), 0, cellZ(nz));
+            if(!lineOfSight(p, cq)) s += 1e6;                     // …but first: out of your sight
             if(s > bd){ bd=s; bx=nx; bz=nz; }
           }
         });
         if(bx!==-1){
           const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
-          const sp=2.7*dt;                                        // the escape window
+          const sp=6.8*dt;                                          // v3.8 — the escape is a sprint
           f.x += dx/len*Math.min(sp, len*0.98);
           f.z += dz/len*Math.min(sp, len*0.98);
           fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
@@ -3720,8 +3872,11 @@ function update(dt, t){
         }
         if(fig.wounded) figure.userData.eyes[2].color.setHex(0x050506);   // the wound sealed its eyes — until it closes
         fig.stepT -= dt;
-        if(fig.stepT <= 0){ fig.stepT=0.32; A.fstep(A.panFrom(f), clamp(2.2-d/8, 0.2, 0.9), fig.pitch); }
+        if(fig.stepT <= 0){ fig.stepT=0.22; A.fstep(A.panFrom(f), clamp(2.2-d/8, 0.2, 0.9), fig.pitch); }
         if(Math.random() < 0.12) glitch=Math.max(glitch,0.2);
+        // v3.8 — the escape: out of your sight (or the window closed) → it re-condenses
+        // somewhere else on the level, and the hunt gets a breather (fig.calmT)
+        if(fig.fleeT <= 0 || !lineOfSight(p, f)) relocateShotFigure(F);
       } else if(los){
         const em = figure.userData.eyes[2];
         if(fig.wounded){
@@ -3774,7 +3929,7 @@ function update(dt, t){
         // step along the flow field toward the player — but only into a strictly closer cell, and stop at standoff range
         const fx0=Math.floor(f.x/C), fz0=Math.floor(f.z/C);
         const curD = playerField ? playerField[fx0][fz0] : -1;
-        if(d > 4.0 && curD !== -1){
+        if(fig.calmT <= 0 && d > 4.0 && curD !== -1){   // v3.8 — while it's regrouping, it doesn't creep closer
           let bx=-1, bz=-1, bd=Infinity;
           [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
             const nx=fx0+dx, nz=fz0+dz;
@@ -3798,8 +3953,9 @@ function update(dt, t){
           if(d > 2.0) A.fstep(A.panFrom(f), clamp(2.4 - d/8, 0.14, 0.9), fig.pitch);
         }
         // the rare heavy moment — it is just around the corner, or behind you
-        fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1) * (fig.wounded ? 0.6 : 1);
-        if(fig.revealT <= 0){
+        // (v3.8 — not while it's calm: the regrouping holds, the ambush waits)
+        if(fig.calmT <= 0) fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1) * (fig.wounded ? 0.6 : 1);
+        if(fig.calmT <= 0 && fig.revealT <= 0){
           if(revealFigure(F, Math.random()<0.7)){
             fig.encounters++;
             fig.revealT = (doorOpen ? rand(6,11) : rand(8,15)) / (1 + (level-1)*0.28);
@@ -3809,7 +3965,7 @@ function update(dt, t){
         }
         // the classic — if it truly loses your trail, it re-condenses a little closer.
         // v3.2 — never for the wounded: what you shot stays shot, where you left it
-        if(!fig.wounded && d > 8 && Math.random() < 0.0035 * (1 + (level-1)*0.3) * (doorOpen ? 2.0 : 1)){
+        if(fig.calmT <= 0 && !fig.wounded && d > 8 && Math.random() < 0.0035 * (1 + (level-1)*0.3) * (doorOpen ? 2.0 : 1)){
           figure.visible = false;
           if(placeFigureNear(F, Math.max(1.0 - fig.encounters*0.1, 0.8)*C, 2.0*C)){   // v2.4 — scaled to cell size: a step closer
             fig.encounters++;
@@ -3821,7 +3977,8 @@ function update(dt, t){
           }
         }
         // it can't hold the hunt forever — it peels off and re-condenses elsewhere
-        fig.huntT -= dt;
+        // (v3.8 — the clock holds while it's calm too)
+        fig.huntT -= dt * (fig.calmT > 0 ? 0 : 1);
         if(fig.huntT <= 0){
           figure.visible=false; fig.active=false; fig.vanishT = rand(3,7);
           dbgLog('#'+figures.indexOf(F)+' hunt expired → it peels off (back in '+fig.vanishT.toFixed(0)+'s)');
@@ -3843,12 +4000,19 @@ function update(dt, t){
     for(const F of figures){
       if(!F.st.active || !F.mesh.visible) continue;
       const fig = F.st;
-      if(fig.wounded || fig.fleeT > 0) continue;
+      if(fig.wounded || fig.fleeT > 0 || fig.calmT > 0) continue;   // v3.8 — regrouping figures don't feed the bellow
       const dd = Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z);
       const hot = (fig.mood===0 && dd<8) || doorOpen || (dd<6 && lineOfSight(new THREE.Vector3(player.x,0,player.z), F.mesh.position));
       if(hot && dd < rageD){ rageD = dd; rageFig = F; }
     }
-    if(rageFig) A.bellowStart(A.panFrom(rageFig.mesh.position), clamp(0.34*(1-rageD/16), 0.10, 0.55));
+    if(rageFig){
+      // v3.8 — proximity sets the heat (the same falloff the gain uses); a charging
+      // mood (mood 0) runs hotter than one that circles or backs off. the bellow's
+      // pitch rides it — higher and tighter the closer it gets.
+      const heat = clamp(1 - rageD/16, 0, 1) * (rageFig.st.mood===0 ? 1 : 0.55);
+      A.bellowStart(A.panFrom(rageFig.mesh.position), clamp(0.34*(1-rageD/16), 0.10, 0.55));
+      A.bellowRate(heat);
+    }
     else if(A.bellowSrc) A.bellowStop(0.3);
     A.pursuitSet(pursuitP);
   }
