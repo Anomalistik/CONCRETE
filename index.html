@@ -100,8 +100,8 @@
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
         LAMP CONE
-        <input id="dbgCone" type="range" min="15" max="120" value="55" style="width:180px;accent-color:#8a857a;">
-        <span id="dbgConeV" style="color:#d8d2c2;min-width:52px;text-align:center;">0.55</span>
+        <input id="dbgCone" type="range" min="15" max="120" value="62" style="width:180px;accent-color:#8a857a;">
+        <span id="dbgConeV" style="color:#d8d2c2;min-width:52px;text-align:center;">0.62</span>
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
         LAMP POWER
@@ -448,7 +448,7 @@ scene.add(amb);
 function applyLightScale(){ hemi.intensity = HEMI_BASE*lightScale; amb.intensity = AMB_BASE*lightScale; }
 let flashScale = 1;                        // v3.3 debug panel — lamp power multiplier
 
-const flash = new THREE.SpotLight(0xffe9c4, 62, 34, 0.55, 0.42, 1.6);
+const flash = new THREE.SpotLight(0xffe9c4, 62, 34, 0.62, 0.42, 1.6);
 flash.userData.on = true;
 scene.add(flash); scene.add(flash.target);
 
@@ -2809,9 +2809,9 @@ document.getElementById('dbgLightReset').addEventListener('click', e=>{
   e.stopPropagation();
   lightScale = 1; flashScale = 1;
   applyLightScale();
-  flash.angle = 0.55;
-  dbgAmbEl.value = 100; dbgConeEl.value = 55; dbgFlEl.value = 100;
-  dbgAmbV.textContent = '100%'; dbgConeV.textContent = '0.55'; dbgFlV.textContent = '100%';
+  flash.angle = 0.62;
+  dbgAmbEl.value = 100; dbgConeEl.value = 62; dbgFlEl.value = 100;
+  dbgAmbV.textContent = '100%'; dbgConeV.textContent = '0.62'; dbgFlV.textContent = '100%';
   dbgLog('debug: lights reset to defaults');
 });
 
