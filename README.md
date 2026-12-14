@@ -28,8 +28,8 @@ That's it — the game ships with a local copy of three.js and works straight fr
 |---|---|
 | `W A S D` + mouse | Move / look |
 | `F` | Flashlight |
-| `E` | Take a pill (+38 sanity — they're scarce) |
-| `LMB` | Fire the pistol — *if* you find one. One bullet, and the wound never heals. |
+| `E` | Take a pill (+55 sanity — they're scarce) |
+| `LMB` | Fire the pistol — *if* you find one. One bullet: it wounds the figure, and the wound buys you ~20 seconds before it closes and the hunt starts again. |
 | `M` | Mute |
 | `O` | Visual debug mode |
 | `Esc` | Pause / release mouse |
@@ -40,7 +40,7 @@ That's it — the game ships with a local copy of three.js and works straight fr
 - **Bodycam layer** — REC ● indicator with timestamp, barrel distortion, view lag
 - **Procedural facility** — a new maze every run; dim shard guides point the way to the exit door
 - **Sanity system** — creeping dread events as it falls; the facility reacts to you
-- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you.
+- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure flees — and leaves a trail of blood on the floor that stays behind as evidence, even after you die.
 - **Endless escalation** — opening the exit door is not an ending. The facility just gets worse.
 - **All audio synthesized** — every sound effect is generated live with WebAudio oscillators and noise. The game has zero audio files.
 - **Debug action panel** — spawn a pistol, trigger a hunt, or tune ambient/lamp brightness from the pause menu

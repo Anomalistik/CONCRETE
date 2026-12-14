@@ -449,7 +449,7 @@ scene.add(amb);
 function applyLightScale(){ hemi.intensity = HEMI_BASE*lightScale; amb.intensity = AMB_BASE*lightScale; }
 let flashScale = 1;                        // v3.3 debug panel — lamp power multiplier
 
-const flash = new THREE.SpotLight(0xffe9c4, 62, 34, 0.62, 0.42, 1.6);
+const flash = new THREE.SpotLight(0xffe9c4, 78, 50, 0.62, 0.42, 1.6);   // v3.5 — wider reach: the lamp cuts deeper into the dark
 flash.userData.on = true;
 scene.add(flash); scene.add(flash.target);
 
@@ -905,7 +905,7 @@ function spawnFigure(vanishT){
     hiddenStepT:rand(0.5,1.1), hiddenT:0, revealT:12, huntT:0,
     stareT:0,
     pitch: rand(0.88, 1.14),    // v2.3 — each mourner has a different weight; you can hear which one
-    wounded:false, fleeT:0, dripT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail
+    wounded:false, fleeT:0, dripT:0, healT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail; v3.5 — the wound closes on its own
   };
   mesh.userData.eyes[2].color.copy(figLevel.eyeBase);
   const F = { mesh, st };
@@ -2101,14 +2101,15 @@ function fireGun(){
     hitF = F; hitD = d;
   }
   if(hitF){
-    hitF.st.wounded = true;                         // permanent — it never hunts the same again
+    hitF.st.wounded = true;                         // v3.5 — temporary: the wound closes, and it comes back
+    hitF.st.healT = WOUND_HEAL_T;                   // the clock on the wound
     hitF.st.fleeT = 7.0;                            // the window: it runs, high and blind
     hitF.st.dripT = 0.25;                           // v3.2 — it bleeds where it runs
     hitF.mesh.userData.eyes[2].color.setHex(0x050506);   // it goes dark
     dropWoundBlood(hitF.mesh.position.x, hitF.mesh.position.z, 1.7);   // the hole it leaves, right here
     A.wail(A.panFrom(hitF.mesh.position));
     glitch = Math.max(glitch, 0.8);
-    say('IT SCREAMS ONCE — AND RUNS.', 3.2);
+    say('IT SCREAMS ONCE — AND RUNS. FOR NOW.', 3.2);
   } else {
     say('ONE SHOT. IT MAY NOT HAVE HIT.', 3.2);
   }
@@ -2279,8 +2280,10 @@ function clearDeathScene(){
 function makePool(x, z, target){
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.95})
+    new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.95,
+      polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8})
   );
+  ps1ify(m.material);
   m.rotation.x = -Math.PI/2;
   m.rotation.z = Math.random()*6.28;
   m.position.set(x, 0.02 + deathScene.pools.length*0.005, z);
@@ -2291,20 +2294,41 @@ function makePool(x, z, target){
   return m;
 }
 
+// v3.5 — the wound is temporary. after WOUND_HEAL_T seconds it closes on its own:
+// the dark eyes relight, the retreat stops, and the hunt starts again. the trail it
+// bled on the way here is still on the floor — that part is permanent.
+const WOUND_HEAL_T = 20;
+function healFigure(F){
+  const fig = F.st;
+  if(!fig.wounded) return;
+  fig.wounded = false; fig.healT = 0;
+  F.mesh.userData.eyes[2].color.copy(figLevel.eyeBase);   // the eyes relight
+  A.whisper(A.panFrom(F.mesh.position), 0.2);
+  dbgLog('#'+figures.indexOf(F)+' wound closed after '+WOUND_HEAL_T+'s → hunting again');
+}
+
 // v3.2 — the trail a wounded figure leaves behind it. deliberately NOT part of
 // deathScene: respawn() clears the death scene, but the evidence of your shot
 // should still be on the floor when you come back. cleared only per floor.
 const woundBloods = [];
 let woundBloodMat = null;
 function dropWoundBlood(x, z, size){
-  if(!woundBloodMat) woundBloodMat = new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.85});
+  if(!woundBloodMat){
+    // v3.5 — flicker fix: ps1ify so splats snap to the same pixel grid as the floor,
+    // polygonOffset so the low-res depth buffer never z-fights with it, and a fixed
+    // renderOrder so overlapping splats never swap blend order frame to frame
+    woundBloodMat = new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.95,
+      polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8});
+    ps1ify(woundBloodMat);
+  }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), woundBloodMat);
   m.rotation.x = -Math.PI/2;
   m.rotation.z = Math.random()*6.28;
-  m.position.set(x, 0.014 + Math.random()*0.016, z);
+  m.position.set(x, 0.03, z);                     // v3.5 — one fixed height: a stable depth, no pop-in
+  m.renderOrder = woundBloods.length;             // v3.5 — stable draw order along the trail
   scene.add(m);
   woundBloods.push(m);
-  while(woundBloods.length > 90){                 // a cap — the oldest evidence fades first
+  while(woundBloods.length > 160){                // v3.5 — the trail is evidence now: longer cap, oldest fades first
     const old = woundBloods.shift();
     scene.remove(old);
     old.geometry.dispose();
@@ -2314,11 +2338,13 @@ function dropWoundBlood(x, z, size){
 function splatFloor(x, z, size){
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(size, size),
-    new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.9})
+    new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.9,
+      polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8})
   );
+  ps1ify(m.material);
   m.rotation.x = -Math.PI/2;
   m.rotation.z = Math.random()*6.28;
-  m.position.set(x, 0.012 + Math.random()*0.012, z);
+  m.position.set(x, 0.02, z);
   addDeathObj(m);
 }
 
@@ -2330,8 +2356,10 @@ function splatWalls(cx, cz){
     const size = 1.2 + Math.random()*1.4;
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
-      new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.85})
+      new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.85,
+        polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8})
     );
+    ps1ify(m.material);
     m.position.set(cellX(wx) - dx*(C/2 - 0.04), 0.7 + Math.random()*2.4, cellZ(wz) - dz*(C/2 - 0.04));
     m.rotation.y = dx===1 ? -Math.PI/2 : dx===-1 ? Math.PI/2 : dz===1 ? Math.PI : 0;
     addDeathObj(m);
@@ -2676,8 +2704,8 @@ addEventListener('keydown', e=>{
   }
   if(k==='e' && state==='playing' && pillsHeld > 0){
     pillsHeld--;
-    sanity = Math.min(100, sanity + 38);
-    calmT = 25;                          // the world goes quiet for a while
+    sanity = Math.min(100, sanity + 55);          // v3.5 — they actually do something now
+    calmT = 30;                          // the world goes quiet for a while
     lampBroken = false; lampTaps = 0; lampAutoT = 0; lampArmed = false;   // pills spare you the ambush
     glitch = Math.max(glitch, 0.25);
     A.pill();
@@ -2914,11 +2942,11 @@ function update(dt, t){
   // ----- sanity -----
   if(state==='playing'){
     // drain over time, faster when the figure is close or you've seen it
-    let drain = (doorOpen ? 0.78 : 0.55) * (1 + (level-1)*0.04);   // the deeper you go, the faster it frays
+    let drain = (doorOpen ? 0.58 : 0.40) * (1 + (level-1)*0.04);   // v3.5 — slower fray; the deeper you go, the faster it still comes
     for(const F of figures){
       if(!F.mesh.visible) continue;
       const d = Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z);
-      if(d < 9) drain += (9-d)*0.55;
+      if(d < 9) drain += (9-d)*0.45;
       if(F.st.stareT > 0.12) drain += 7.5;                   // v2.1 — holding its gaze bleeds your mind
     }
     if(sanity < 50) drain += (50-sanity)*0.012;      // it snowballs
@@ -2926,7 +2954,7 @@ function update(dt, t){
     if(calmT > 0){
       calmT -= dt;
       if(calmT <= 0) creepyT = Math.min(creepyT, performance.now()/1000 + 8);
-      else if(calmT > 4) sanity = Math.min(100, sanity + 2.2*dt);  // the pill holds
+      else if(calmT > 4) sanity = Math.min(100, sanity + 3.0*dt);  // the pill holds
     }
     sanity = clamp(sanity, 0, 100);
     // head-shake "snap out" — rapid motion temporarily pulls the world back into focus
@@ -3220,6 +3248,11 @@ function update(dt, t){
           }
         }
       } else if(figure.visible){
+      // v3.5 — the wound closes on its own clock, whether it's fleeing or retreating
+      if(fig.wounded){
+        fig.healT -= dt;
+        if(fig.healT <= 0) healFigure(F);
+      }
       const p = new THREE.Vector3(player.x,0,player.z);
       const f = figure.position;
       const d = p.distanceTo(f);
@@ -3255,15 +3288,15 @@ function update(dt, t){
             dropWoundBlood(f.x, f.z, 0.7 + Math.random()*0.5);
           }
         }
-        figure.userData.eyes[2].color.setHex(0x050506);           // the wound sealed its eyes
+        if(fig.wounded) figure.userData.eyes[2].color.setHex(0x050506);   // the wound sealed its eyes — until it closes
         fig.stepT -= dt;
         if(fig.stepT <= 0){ fig.stepT=0.32; A.fstep(A.panFrom(f), clamp(2.2-d/8, 0.2, 0.9), fig.pitch); }
         if(Math.random() < 0.12) glitch=Math.max(glitch,0.2);
       } else if(los){
         const em = figure.userData.eyes[2];
         if(fig.wounded){
-          // wounded — it can never do it again. it backs away from you, slow and
-          // dark-eyed, dragging the trail behind it (v3.2 — it no longer just stands there)
+          // wounded — for now. it backs away from you, slow and dark-eyed, dragging
+          // the trail behind it (v3.2 — it no longer just stands there; v3.5 — the wound closes)
           em.color.setHex(0x050506);
           fig.dripT -= dt;
           const dir = tmpV.subVectors(f,p).setY(0).normalize();
