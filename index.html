@@ -729,7 +729,7 @@ function pillCount(){ return pills.filter(p=>!p.mesh.userData.taken).length; }
 const gunMat = new THREE.MeshLambertMaterial({color:0x2a2a2e}); ps1ify(gunMat);
 function setupGun(){
   if(gun && worldGroup){ worldGroup.remove(gun); }
-  gun = null; gunHeld = false;
+  gun = null; gunHeld = false; gunFlashT = 0;      // a fresh floor, a clean chamber (v3.2 bugfix)
   if(Math.random() > 0.32) return;                 // most floors it simply is not there
   const cells = floorCells();
   if(!cells.length) return;
@@ -852,7 +852,7 @@ function spawnFigure(vanishT){
     hiddenStepT:rand(0.5,1.1), hiddenT:0, revealT:12, huntT:0,
     stareT:0,
     pitch: rand(0.88, 1.14),    // v2.3 — each mourner has a different weight; you can hear which one
-    wounded:false, fleeT:0      // v2 — the bullet's wound: staggers, then flees
+    wounded:false, fleeT:0, dripT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail
   };
   mesh.userData.eyes[2].color.copy(figLevel.eyeBase);
   const F = { mesh, st };
@@ -869,6 +869,8 @@ function clearFigures(){
     });
   }
   figures.length = 0;
+  for(const m of woundBloods){ scene.remove(m); m.geometry.dispose(); }   // v3.2 — the trail ends with the floor
+  woundBloods.length = 0;
 }
 
 // the floor's pack — the first arrives soon; the others join mid-floor,
@@ -1200,6 +1202,7 @@ const corpseMesh = (function(){                // a shape on the floor, gone by 
 const A = {
   ctx:null, master:null, noise:null,
   dGain:null, dPre:null, dLP:null, dO1:null, dO2:null,
+  pG:null, pO:null, pNG:null, pR1:null, pR2:null,
   init(){
     const Ctx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new Ctx();
@@ -1242,47 +1245,77 @@ const A = {
     this.dO1.frequency.setTargetAtTime(f, t, 0.5);
     this.dO2.frequency.setTargetAtTime(f*1.018, t, 0.5);
   },
-  // ---- pursuit drone: an eerie, high, detuned whine that slides endlessly downward.
+  // ---- pursuit drone (v3.2): a high ring that climbs as it closes in, over a bed of
+  // white-noise hiss, with the old endless descent still sliding underneath.
   // it wakes while something is actively hunting you and fades the moment you break away ----
   pursuitOn(){
     if(!this.ctx || this.pO) return;
     const n=this.ctx, now=n.currentTime;
     const g=n.createGain(); g.gain.value=0;
+    // (a) the ring — two close sines beating against each other; pitch is driven by pursuitSet.
+    //     a slow detune waver keeps it from ever sitting still.
+    const r1=this.osc('sine',1300), r2=this.osc('sine',1308);
+    const rg=n.createGain(); rg.gain.value=0.5;
+    const rlfo=this.osc('sine',6.1); const rlg=n.createGain(); rlg.gain.value=16;
+    rlfo.connect(rlg); rlg.connect(r1.detune); rlg.connect(r2.detune);
+    r1.connect(rg); r2.connect(rg); rg.connect(g);
+    // (b) white-noise hiss — highpassed, swells with proximity
+    const ns=this.src(); const hp=n.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=3000; hp.Q.value=0.6;
+    const ng=n.createGain(); ng.gain.value=0.06;
+    ns.connect(hp); hp.connect(ng); ng.connect(g);
+    // (c) underneath — the old dread: a thin voice sliding endlessly downward, snapping back up.
+    //     a spiral that never reaches bottom, dissonant under the rising ring.
+    const o3=this.osc('triangle',449);
+    const g3=n.createGain(); g3.gain.value=0.22;
     const lp=n.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; lp.Q.value=0.9;
-    const o1=this.osc('sawtooth',900), o2=this.osc('sawtooth',906.5), o3=this.osc('triangle',449);
-    const g3=n.createGain(); g3.gain.value=0.3;                 // thin fifth below — makes it feel ill
-    const lfo=this.osc('sine',5.7); const lg=n.createGain(); lg.gain.value=13;   // restless waver
-    lfo.connect(lg); lg.connect(o1.detune); lg.connect(o2.detune);
-    // endless descent: each voice slides down, snaps back up, repeats — staggered phases
-    // mean something is always falling. a spiral that never reaches bottom.
     const P=7.5, CYCLES=400;
-    const glide=(o, hi, lo, off)=>{
-      for(let k=0;k<CYCLES;k++){
-        const a=now+off+k*P;
-        o.frequency.setValueAtTime(hi,a);
-        o.frequency.exponentialRampToValueAtTime(lo,a+P*0.93);
-        o.frequency.setValueAtTime(hi,a+P);
-      }
-    };
-    glide(o1, 1180, 290, 0);
-    glide(o2, 1244, 306, P*0.37);
-    glide(o3,  587, 145, P*0.71);
-    o1.connect(lp); o2.connect(lp); o3.connect(g3); g3.connect(lp);
-    lp.connect(g); g.connect(this.master);
-    o1.start(); o2.start(); o3.start(); lfo.start();
-    this.pG=g; this.pO=[o1,o2,o3,lfo];
+    for(let k=0;k<CYCLES;k++){
+      const a=now+k*P;
+      o3.frequency.setValueAtTime(587,a);
+      o3.frequency.exponentialRampToValueAtTime(145,a+P*0.93);
+      o3.frequency.setValueAtTime(587,a+P);
+    }
+    o3.connect(g3); g3.connect(lp); lp.connect(g);
+    g.connect(this.master);
+    r1.start(); r2.start(); rlfo.start(); ns.start(); o3.start();
+    this.pG=g; this.pNG=ng; this.pR1=r1; this.pR2=r2; this.pO=[r1,r2,rlfo,ns,o3];
   },
   pursuitSet(level){
     if(!this.ctx) return;
+    level = clamp(level,0,1);
     if(level > 0.001 && !this.pO) this.pursuitOn();
     if(!this.pG) return;
-    this.pG.gain.setTargetAtTime(clamp(level,0,1)*0.15, this.ctx.currentTime, 0.5);
+    const t=this.ctx.currentTime;
+    this.pG.gain.setTargetAtTime(level*0.17, t, 0.5);
+    // the ring climbs as it closes in — from a sickly whine to a scream (v3.2)
+    const f = 1150 + level*1650;
+    this.pR1.frequency.setTargetAtTime(f, t, 0.35);
+    this.pR2.frequency.setTargetAtTime(f*1.006, t, 0.35);
+    // the hiss swells faster than the tone — it arrives before you see it
+    if(this.pNG) this.pNG.gain.setTargetAtTime(level*level*0.5, t, 0.3);
   },
   pursuitHard(){
     if(!this.ctx || !this.pO) return;
     this.pG.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
-    const os=this.pO; this.pO=null; this.pG=null;
+    const os=this.pO; this.pO=null; this.pG=null; this.pNG=null; this.pR1=null; this.pR2=null;
     setTimeout(()=>os.forEach(o=>{ try{o.stop();}catch(e){} }), 400);
+  },
+  // ---- end screens: everything fades to silence. resumeAll() brings the room back ----
+  masterFadeTo(target, sec){
+    if(!this.ctx || !this.master) return;
+    const t=this.ctx.currentTime;
+    this.master.gain.cancelScheduledValues(t);
+    this.master.gain.setValueAtTime(this.master.gain.value, t);
+    this.master.gain.linearRampToValueAtTime(Math.max(0.0001,target), t+sec);
+  },
+  resumeAll(){
+    if(!this.ctx || !this.master) return;
+    const t=this.ctx.currentTime;
+    this.master.gain.cancelScheduledValues(t);
+    this.master.gain.setValueAtTime(this.master.gain.value, t);
+    this.master.gain.linearRampToValueAtTime(this.muted?0.0001:0.8, t+0.6);
+    if(this.pG) this.pG.gain.setTargetAtTime(0.0001, t, 0.1);
+    if(this.pNG) this.pNG.gain.setTargetAtTime(0.0001, t, 0.1);
   },
   out(pan, gain){
     const n=this.ctx;
@@ -1311,16 +1344,15 @@ const A = {
     o1.start(); o2.start(); lfo.start();
     const sub=this.osc('triangle',31.5);
     const sg=n.createGain(); sg.gain.value=0.045; sub.connect(sg); sg.connect(g); sub.start();
-    // wind
-    const w=this.src(); const bp=n.createBiquadFilter();
-    bp.type='bandpass'; bp.frequency.value=420; bp.Q.value=0.7;
-    const wg=n.createGain(); wg.gain.value=0.028;
-    const wl=this.osc('sine',0.035); const wlg=n.createGain(); wlg.gain.value=180;
-    wl.connect(wlg); wlg.connect(bp.frequency);
-    const wgl=this.osc('sine',0.021); const wglg=n.createGain(); wglg.gain.value=0.016;
-    wgl.connect(wglg); wglg.connect(wg.gain);
-    w.connect(bp); bp.connect(wg); wg.connect(g);
-    w.start(); wl.start(); wgl.start();
+    // low rumble (v3.2) — the building breathing under everything. no pulse, no hiss:
+    // just mass, slow and subterranean, swelling every half minute or so
+    const w=this.src(); const rlp=n.createBiquadFilter();
+    rlp.type='lowpass'; rlp.frequency.value=92; rlp.Q.value=0.85;
+    const wg=n.createGain(); wg.gain.value=0.05;
+    const wl=this.osc('sine',0.026); const wlg=n.createGain(); wlg.gain.value=0.03;
+    wl.connect(wlg); wlg.connect(wg.gain);
+    w.connect(rlp); rlp.connect(wg); wg.connect(g);
+    w.start(); wl.start();
     // room tone
     const rt=this.src(); const lp=n.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=180;
     const rg=n.createGain(); rg.gain.value=0.012;
@@ -2007,7 +2039,9 @@ function fireGun(){
   if(hitF){
     hitF.st.wounded = true;                         // permanent — it never hunts the same again
     hitF.st.fleeT = 7.0;                            // the window: it runs, high and blind
+    hitF.st.dripT = 0.25;                           // v3.2 — it bleeds where it runs
     hitF.mesh.userData.eyes[2].color.setHex(0x050506);   // it goes dark
+    dropWoundBlood(hitF.mesh.position.x, hitF.mesh.position.z, 1.7);   // the hole it leaves, right here
     A.wail(A.panFrom(hitF.mesh.position));
     glitch = Math.max(glitch, 0.8);
     say('IT SCREAMS ONCE — AND RUNS.', 3.2);
@@ -2045,6 +2079,7 @@ function spawnYaw(){
 }
 
 function startGame(){
+  A.resumeAll();                    // v3.2 — undo any end-screen fade; the room comes back
   genMaze();
   shardsGot=0; doorOpen=false;
   spawnPack(); faceMesh.visible=false; scaring=0;
@@ -2077,7 +2112,7 @@ function respawn(){
     F.st.encounters=Math.max(0,F.st.encounters-3);   // you broke it once — it calms a little
   }
   dying=0; deadSnap=false; clearDeathScene();
-  proximity=0; glitch=0;
+  proximity=0; glitch=0; gunFlashT=0;
   sanity=Math.max(sanity, 80); calmT=8;                 // a breath before it resumes
   lampBroken=false; lampTaps=0; lampAutoT=0; blackoutT=0; flashOn=true; lampArmed=false;
   ghostT=0; ghostMesh.visible=false; corpseT=0; corpseMesh.visible=false;
@@ -2089,6 +2124,8 @@ function respawn(){
 function winGame(){
   state='win';
   A.droneSet(0);                    // the drone dies with you
+  A.pursuitSet(0);                  // and so does the ring
+  A.masterFadeTo(0.0001, 2.5);      // the room fades to silence under the stats
   for(const F of figures){ F.mesh.visible=false; F.st.active=false; }
   faceMesh.visible=false;
   ghostMesh.visible=false; corpseMesh.visible=false; flickMesh.visible=false;
@@ -2188,6 +2225,26 @@ function makePool(x, z, target){
   addDeathObj(m);
   deathScene.pools.push(m);
   return m;
+}
+
+// v3.2 — the trail a wounded figure leaves behind it. deliberately NOT part of
+// deathScene: respawn() clears the death scene, but the evidence of your shot
+// should still be on the floor when you come back. cleared only per floor.
+const woundBloods = [];
+let woundBloodMat = null;
+function dropWoundBlood(x, z, size){
+  if(!woundBloodMat) woundBloodMat = new THREE.MeshBasicMaterial({map:makeBloodSplat(), transparent:true, depthWrite:false, opacity:0.85});
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), woundBloodMat);
+  m.rotation.x = -Math.PI/2;
+  m.rotation.z = Math.random()*6.28;
+  m.position.set(x, 0.014 + Math.random()*0.016, z);
+  scene.add(m);
+  woundBloods.push(m);
+  while(woundBloods.length > 90){                 // a cap — the oldest evidence fades first
+    const old = woundBloods.shift();
+    scene.remove(old);
+    old.geometry.dispose();
+  }
 }
 
 function splatFloor(x, z, size){
@@ -2500,7 +2557,8 @@ function killPlayer(){
     near.mesh.visible = true;
   }
   A.pursuitHard();
-  A.stinger();                                        // the metallic stab — it sees you
+  A.stinger();
+  A.masterFadeTo(0.0001, 4.0);      // v3.2 — the room fades to silence as you come apart                                        // the metallic stab — it sees you
   // set the severing: the view is torn out of the body, right here
   deathScene.active = true;
   deathScene.t = 0;
@@ -2603,6 +2661,7 @@ document.getElementById('pause').addEventListener('click', ()=>{
 });
 document.getElementById('deadRetry').addEventListener('click', e=>{
   e.stopPropagation();
+  A.resumeAll();
   respawn();
   state='playing';
   show(null);
@@ -2707,6 +2766,7 @@ function update(dt, t){
   // decay fx
   glitch = Math.max(0, glitch - dt*1.6);
   flashV = Math.max(0, flashV - dt*0.9);
+  if(gunFlashT > 0) gunFlashT = Math.max(0, gunFlashT - dt);   // the chamber clears (v3.2 bugfix)
   postMat.uniforms.uGlitch.value = glitch;
   postMat.uniforms.uFlash.value  = flashV;
   postMat.uniforms.uTime.value   = t;
@@ -3078,23 +3138,29 @@ function update(dt, t){
       }
       if(fig.fleeT > 0){
         // the wound — it runs. for a few seconds it is faster than anything.
+        // v3.2 — it picks the open neighbour cell that is FARTHEST from you and keeps
+        // running into it. it never freezes against a wall corner anymore.
         fig.fleeT -= dt;
-        const away = tmpV.subVectors(f, p).setY(0);
-        if(away.lengthSq() > 0.0001) away.normalize();
-        let bx=-1, bz=-1, bs=-Infinity;
+        fig.dripT -= dt;
+        let bx=-1, bz=-1, bd=-Infinity;
         [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
           const nx=Math.floor(f.x/C)+dx, nz=Math.floor(f.z/C)+dz;
           if(nx>=0&&nx<GW&&nz>=0&&nz<GH && grid[nx][nz]===0){
-            const s = dx*away.x + dz*away.z;
-            if(s > bs){ bs=s; bx=nx; bz=nz; }
+            const ddx=cellX(nx)-p.x, ddz=cellZ(nz)-p.z;
+            const s = -(ddx*ddx + ddz*ddz);                    // maximise distance from you
+            if(s > bd){ bd=s; bx=nx; bz=nz; }
           }
         });
-        if(bx!==-1 && bs > 0.3){
+        if(bx!==-1){
           const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
           const sp=2.7*dt;                                        // the escape window
           f.x += dx/len*Math.min(sp, len*0.98);
           f.z += dz/len*Math.min(sp, len*0.98);
           fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
+          if(fig.dripT <= 0){                                     // v3.2 — it bleeds a trail as it runs
+            fig.dripT = rand(0.22, 0.4);
+            dropWoundBlood(f.x, f.z, 0.7 + Math.random()*0.5);
+          }
         }
         figure.userData.eyes[2].color.setHex(0x050506);           // the wound sealed its eyes
         fig.stepT -= dt;
@@ -3103,8 +3169,20 @@ function update(dt, t){
       } else if(los){
         const em = figure.userData.eyes[2];
         if(fig.wounded){
-          // wounded — it can never do it again. it only stands, dark-eyed, at what you did
+          // wounded — it can never do it again. it backs away from you, slow and
+          // dark-eyed, dragging the trail behind it (v3.2 — it no longer just stands there)
           em.color.setHex(0x050506);
+          fig.dripT -= dt;
+          const dir = tmpV.subVectors(f,p).setY(0).normalize();
+          const sp = 1.05*dt;
+          f.x += dir.x*sp; f.z += dir.z*sp;
+          fig.moved += sp; fig.ampT = Math.max(fig.ampT, 0.6);
+          if(fig.dripT <= 0){
+            fig.dripT = rand(0.3, 0.5);
+            dropWoundBlood(f.x, f.z, 0.5 + Math.random()*0.4);
+          }
+          fig.stepT -= dt;
+          if(fig.stepT <= 0){ fig.stepT = 0.55; A.fstep(A.panFrom(f), clamp(1.6 - d/10, 0.15, 0.6), fig.pitch); }
         } else {
           // its pace breathes — a lurch, a pause, a lurch. the lurch outruns you.
           const fin = doorOpen ? 1 : 0;
@@ -3173,8 +3251,9 @@ function update(dt, t){
             fig.revealT = rand(5,10);
           }
         }
-        // the classic — if it truly loses your trail, it re-condenses a little closer
-        if(d > 8 && Math.random() < 0.0035 * (1 + (level-1)*0.3) * (doorOpen ? 2.0 : 1)){
+        // the classic — if it truly loses your trail, it re-condenses a little closer.
+        // v3.2 — never for the wounded: what you shot stays shot, where you left it
+        if(!fig.wounded && d > 8 && Math.random() < 0.0035 * (1 + (level-1)*0.3) * (doorOpen ? 2.0 : 1)){
           figure.visible = false;
           if(placeFigureNear(F, Math.max(1.0 - fig.encounters*0.1, 0.8)*C, 2.0*C)){   // v2.4 — scaled to cell size: a step closer
             fig.encounters++;
