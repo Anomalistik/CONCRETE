@@ -4036,7 +4036,10 @@ function update(dt, t){
         // step along the flow field toward the player — but only into a strictly closer cell, and stop at standoff range
         const fx0=Math.floor(f.x/C), fz0=Math.floor(f.z/C);
         const curD = playerField ? playerField[fx0][fz0] : -1;
-        if(fig.calmT <= 0 && d > 4.0 && curD !== -1){   // v3.8 — while it's regrouping, it doesn't creep closer
+        // v3.11 — and the wounded never re-close: what you shot stays gone. it sprints,
+        // it re-condenses somewhere far, and until the wound closes it holds there —
+        // it does not creep back down the maze at you.
+        if(fig.calmT <= 0 && !fig.wounded && d > 4.0 && curD !== -1){   // v3.8 — while it's regrouping, it doesn't creep closer
           let bx=-1, bz=-1, bd=Infinity;
           [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
             const nx=fx0+dx, nz=fz0+dz;
@@ -4047,7 +4050,7 @@ function update(dt, t){
           });
           if(bx!==-1 && bd < curD){
             const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
-            const sp=Math.min((0.6+pace*2.4)*(1+fin*0.25)*(fig.wounded?0.55:1)*Math.min(1+(level-1)*0.03,1.15),3.2)*dt;
+            const sp=Math.min((0.6+pace*2.4)*(1+fin*0.25)*Math.min(1+(level-1)*0.03,1.15),3.2)*dt;
             f.x += dx/len*Math.min(sp, len*0.98);
             f.z += dz/len*Math.min(sp, len*0.98);
             fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
@@ -4060,8 +4063,10 @@ function update(dt, t){
           if(d > 2.0) A.fstep(A.panFrom(f), clamp(2.4 - d/8, 0.14, 0.9), fig.pitch);
         }
         // the rare heavy moment — it is just around the corner, or behind you
-        // (v3.8 — not while it's calm: the regrouping holds, the ambush waits)
-        if(fig.calmT <= 0) fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1) * (fig.wounded ? 0.6 : 1);
+        // (v3.8 — not while it's calm: the regrouping holds, the ambush waits;
+        //  v3.11 — and never while it's wounded: a shot figure is running, not hunting —
+        //  it doesn't get to reappear at your shoulder)
+        if(fig.calmT <= 0 && !fig.wounded) fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1);
         if(fig.calmT <= 0 && fig.revealT <= 0){
           if(revealFigure(F, Math.random()<0.7)){
             fig.encounters++;

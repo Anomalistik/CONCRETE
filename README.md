@@ -29,7 +29,7 @@ That's it — the game ships with a local copy of three.js and works straight fr
 | `W A S D` + mouse | Move / look |
 | `F` | Flashlight |
 | `E` | Take a pill (+55 sanity — they're scarce) |
-| `LMB` | Fire the pistol — *if* you find one. One bullet: it wounds the figure, and the wound buys you ~20 seconds before it closes and the hunt starts again. The wounded figure sprints out of your sight and re-condenses somewhere else on the level — the hunt gets a breather. |
+| `LMB` | Fire the pistol — *if* you find one. One bullet: it wounds the figure, and the wounded figure sprints out of your sight and re-condenses somewhere else on the level. It will not creep back down the maze at you — what you shot stays gone until the wound closes. |
 | `M` | Mute |
 | `O` | Visual debug mode |
 | `Esc` | Pause — from the pause screen you can restart the run, exit to the menu, or open the debug panel |
@@ -55,7 +55,7 @@ Debug events (force any sanity event while playing):
 - **Procedural facility** — a new maze every run; dim shard guides point the way to the exit door
 - **Sanity system** — creeping dread events as it falls; the facility reacts to you
 - **Sanity hallucinations** — four low-poly horror faces, embedded as data URIs, that strobe, ghost, and slam into view a split-second in front of you when your mind frays
-- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure sprints — genuinely fast, breaking your line of sight — then re-condenses somewhere else on the level, and the hunt waits it out for a while before it announces itself again. It leaves a trail of blood on the floor that stays behind as evidence, even after you die. When one goes extra aggressive, a bellow roars over the hunt — a seamless scream loop, engineered and embedded as a WAV data URI, that creeps higher in pitch the closer and faster it comes for you
+- **The figures** — they appear, they stare, they hunt. Sometimes in packs. One of them carries a lamp, and it isn't for you. A wounded figure sprints — genuinely fast, breaking your line of sight — then re-condenses somewhere else on the level, and it does not come back: it holds there, dark-eyed and silent, until the wound heals. It leaves a trail of blood on the floor that stays behind as evidence, even after you die. When one goes extra aggressive, a bellow roars over the hunt — a seamless scream loop, engineered and embedded as a WAV data URI, that creeps higher in pitch the closer and faster it comes for you
 - **Endless escalation** — opening the exit door is not an ending. The facility just gets worse.
 - **Almost all audio synthesized** — every sound effect is generated live with WebAudio oscillators and noise. Three exceptions, all embedded as WAV data URIs: the bellow (a single scream sample processed into a seamless loop), plus the two real screams — `madScream` plays a pitched-down growl sample and `huntScream` plays a scream sample shaped by each figure's rolled voice (playbackRate carries its pitch, harsh voices get a chest-bandpass, growlers keep their sub). Both screams fall back to the original synthesized cry if the sample hasn't decoded yet
 - **Dim ceiling lights** — small cold lamps dot the concrete throughout the level, just enough to read the walls by and tell one corridor from the next
