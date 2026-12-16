@@ -37,6 +37,9 @@
   @keyframes recblink{0%,58%{opacity:1}59%,100%{opacity:.12}}
   #say{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:13px;
     letter-spacing:5px;color:#a39d8d;opacity:0;transition:opacity .5s;}
+  #mouseHint{position:absolute;left:0;right:0;bottom:22px;text-align:center;font-size:11px;
+    letter-spacing:4px;color:#8a857a;opacity:.9;pointer-events:none;display:none;
+    text-shadow:0 0 6px #000;}
   #vign{position:absolute;inset:0;pointer-events:none;
     background:radial-gradient(ellipse at center,rgba(0,0,0,0) 52%,rgba(0,0,0,.55) 100%);}
   .hidden{display:none !important;}
@@ -51,6 +54,7 @@
   <div id="hud" class="hidden">LVL <span class="n" id="lvlN">1</span> &nbsp;·&nbsp; SHARDS <span class="n" id="shardN">0</span>/6 &nbsp;·&nbsp; <span id="pillHint" class="n" style="display:none">E · PILLS</span> &nbsp;·&nbsp; <span id="gunHint" class="n" style="display:none;color:#d8c8a0">LMB · ONE SHOT</span> &nbsp;·&nbsp; LAMP <span class="n" id="lampDot">●</span></div>
   <div id="say"></div>
   <div id="camui" class="hidden"><span class="rec"></span><span id="camts">00:00:00</span></div>
+  <div id="mouseHint">MOUSE CAPTURE DIDN'T TAKE — THE VIEW FOLLOWS YOUR CURSOR ANYWAY</div>
 
   <div id="title" class="overlay">
     <h1>CONCRETE</h1>
@@ -2582,6 +2586,7 @@ function updateHUD(){
   document.getElementById('pillHint').style.display = pillsHeld > 0 ? 'inline' : 'none';
   document.getElementById('gunHint').style.display = gunHeld ? 'inline' : 'none';
   document.getElementById('lampDot').classList.toggle('off', !flashOn);
+  updateMouseHint();                     // v3.13 — show/hide the capture hint with the state
 }
 
 function show(id){
@@ -3234,14 +3239,20 @@ addEventListener('keydown', e=>{
 addEventListener('keyup', e=>{ keys[e.key.toLowerCase()]=false; });
 
 // v2 — the one shot on left click
+// v3.13 — if the cage never closes (pointer lock refused — some Opera GX/Edge setups
+// never grant it), a click is a retry, not a shot; once the fallback is live, clicks shoot again.
 document.addEventListener('mousedown', e=>{
   if(e.button !== 0) return;
-  if(state==='playing' && document.pointerLockElement===canvas) fireGun();
+  if(state!=='playing') return;
+  if(document.pointerLockElement===canvas || lockFallback){ fireGun(); return; }
+  grabMouse();
 });
 document.addEventListener('contextmenu', e=>{ e.preventDefault(); });
 
 document.addEventListener('mousemove', e=>{
-  if(state!=='playing' || document.pointerLockElement!==canvas) return;
+  if(state!=='playing') return;
+  // v3.13 — the cage, or raw deltas when the cage is dead: the view answers either way
+  if(document.pointerLockElement!==canvas && !lockFallback) return;
   player.yaw   -= e.movementX * 0.0022;
   player.pitch -= e.movementY * 0.0022;
   player.pitch = clamp(player.pitch, -1.25, 1.25);
@@ -3257,6 +3268,43 @@ document.addEventListener('mousemove', e=>{
   }
 });
 
+// ---- v3.13 — the mouse-capture watchdog ----------------------------------------------------
+// pointer lock is a privilege, not a right: some browsers/flags refuse it (and refuse it
+// silently — no error, no change event), which used to leave the game running with a dead
+// mouse. So: ask for the cage, watch the window, and if it never closes, fly without it —
+// raw movementX/Y still steer the view, and the hint says what happened.
+let lockWatchT = 0, lockFallback = false, lockTries = 0;
+function updateMouseHint(){
+  const el = document.getElementById('mouseHint');
+  if(el) el.style.display = (state==='playing' && lockFallback && document.pointerLockElement!==canvas) ? 'block' : 'none';
+}
+function enterMouseFallback(){
+  if(document.pointerLockElement===canvas) return;
+  if(!lockFallback) say('THE CAGE WON\'T CLOSE — THE VIEW FOLLOWS YOUR CURSOR ANYWAY', 3.5);
+  lockFallback = true;
+  if(state==='paused'){ state='playing'; show(null); }   // a resume click that never took the cage
+  if(fsPref && !fsOn()) setFullscreen(true);             // fullscreen never needed the cage
+  updateMouseHint();
+}
+function askLock(){
+  try{ const p = canvas.requestPointerLock(); if(p && p.catch) p.catch(()=>{}); }catch(e){}
+  // the watchdog — a browser that refuses silently (no error, no change event) still gets caught
+  lockWatchT = setTimeout(()=>{ if(document.pointerLockElement!==canvas) enterMouseFallback(); }, 900);
+}
+function grabMouse(){
+  clearTimeout(lockWatchT);
+  lockTries = 0;
+  askLock();
+}
+document.addEventListener('pointerlockerror', ()=>{
+  clearTimeout(lockWatchT);
+  if(document.pointerLockElement===canvas) return;
+  // Chrome rejects a re-lock for ~1.25s after an Esc release — wait the cooldown out once
+  // before concluding the cage is simply dead. A hard refuser lands in the fallback.
+  if(lockTries < 1){ lockTries++; lockWatchT = setTimeout(askLock, 1300); }
+  else enterMouseFallback();
+});
+
 document.getElementById('title').addEventListener('click', ()=>{
   if(!A.ctx) A.init();
   else A.ctx.resume && A.ctx.resume();
@@ -3264,11 +3312,11 @@ document.getElementById('title').addEventListener('click', ()=>{
   state='playing';
   show(null);
   if(fsPref && !fsOn()) setFullscreen(true);
-  canvas.requestPointerLock();
+  grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
 });
 document.getElementById('pause').addEventListener('click', ()=>{
   if(fsPref && !fsOn()) setFullscreen(true);   // keep the default: an Esc exit shouldn't stick
-  canvas.requestPointerLock();
+  grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
 });
 // v3.9 — the pause screen grows two escape hatches: start the run over, or walk out to the title
 document.getElementById('pauseRestart').addEventListener('click', e=>{
@@ -3279,7 +3327,7 @@ document.getElementById('pauseRestart').addEventListener('click', e=>{
   state='playing';
   show(null);
   if(fsPref && !fsOn()) setFullscreen(true);
-  canvas.requestPointerLock();
+  grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
 });
 document.getElementById('pauseMenu').addEventListener('click', e=>{
   e.stopPropagation();
@@ -3299,7 +3347,7 @@ document.getElementById('deadRetry').addEventListener('click', e=>{
   state='playing';
   show(null);
   if(fsPref && !fsOn()) setFullscreen(true);
-  canvas.requestPointerLock();
+  grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
 });
 document.getElementById('deadMenu').addEventListener('click', e=>{
   e.stopPropagation();
@@ -3318,10 +3366,14 @@ document.getElementById('win').addEventListener('click', ()=>{
 
 document.addEventListener('pointerlockchange', ()=>{
   if(document.pointerLockElement===canvas){
+    clearTimeout(lockWatchT);            // the cage closed — cancel the watchdog
+    lockFallback = false;                // and stand the raw-delta steering down
     if(state==='paused'){ state='playing'; show(null); }
   } else {
+    lockFallback = false;                // lost the cage mid-run: the next resume asks again
     if(state==='playing'){ state='paused'; A.droneSet(0); A.pursuitSet(0); show('pause'); }
   }
+  updateMouseHint();
 });
 addEventListener('blur', ()=>{ if(state==='playing'){ state='paused'; A.droneSet(0); A.pursuitSet(0); show('pause'); } });
 

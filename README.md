@@ -34,6 +34,11 @@ That's it — the game ships with a local copy of three.js and works straight fr
 | `O` | Visual debug mode |
 | `Esc` | Pause — from the pause screen you can restart the run, exit to the menu, or open the debug panel |
 
+Mouse look needs the browser's pointer-lock permission to capture the cursor. If the lock
+never takes (some Opera GX / Edge setups refuse it silently), the game notices within a
+second, tells you, and steers the view with raw mouse deltas anyway — clicks retry the
+capture until it lands, then shoot again.
+
 Debug events (force any sanity event while playing):
 
 | Input | Action |
