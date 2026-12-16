@@ -134,10 +134,13 @@
     </div>
   </div>
 
-  <div id="levelup" class="overlay pass hidden">
+  <div id="levelup" class="overlay hidden">
     <h1 style="font-size:56px;letter-spacing:24px;color:#d8d2c2;">LEVEL&nbsp;<span id="luN">2</span></h1>
     <h2 id="luSub">IT FOLLOWS YOU DOWN</h2>
     <div class="dead">DEEPER. DARKER. IT IS TALLER NOW.</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:46px;">
+      <button id="luGo" style="font:14px ui-monospace,'Courier New',monospace;letter-spacing:8px;padding:15px 38px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">GO DOWN</button>
+    </div>
   </div>
 
   <div id="win" class="overlay hidden">
@@ -2402,7 +2405,6 @@ let gunHeld = false;        // in hand, one bullet
 let gunFlashT = 0;          // muzzle flash + recoil timer
 let dying = 0;              // >0 while the torn-apart death sequence is running
 let goreParts = [];         // flesh/bone chunks in flight
-let luTO = null;            // level-up overlay auto-hide
 let deadSnap = false;       // death sequence: has the face snapped in yet?
 
 function doCreepyEvent(){
@@ -2552,11 +2554,21 @@ function fireGun(){
     const fx = m.position.x - player.x, fz = m.position.z - player.z;
     const d = Math.hypot(fx, fz);
     if(d > 26 || d >= hitD) continue;
-    const aim = d > 0.001 ? (fwd.x*fx + fwd.z*fz)/d : 1;
-    if(aim <= 0.985) continue;
     if(!lineOfSight(new THREE.Vector3(player.x,1.5,player.z),
                     new THREE.Vector3(m.position.x,1.5,m.position.z))) continue;
-    hitF = F; hitD = d;
+    // v3.14 — one big hitbox, tested as a true 3D ray from the eye.
+    // the old cone collapsed pitch away, so every shot up at the head fell out of it.
+    const r = m.scale.x;                                 // it grows with the level — so does the box
+    const px = player.x - m.position.x,
+          py = 1.62 - (m.position.y + 1.05*m.scale.y),  // the eye, and the mass of it
+          pz = player.z - m.position.z;
+    const b  = px*fwd.x + py*fwd.y + pz*fwd.z;
+    const cc = px*px + py*py + pz*pz - r*r;
+    if(cc < 0){ hitF = F; hitD = 0.01; continue; }      // point blank — inside the box
+    const disc = b*b - cc;
+    if(disc < 0) continue;
+    const t = -b - Math.sqrt(disc);
+    if(t > 0 && t < hitD){ hitF = F; hitD = t; }
   }
   if(hitF){
     hitF.st.wounded = true;                         // v3.5 — temporary: the wound closes, and it comes back
@@ -2583,7 +2595,9 @@ function updateHUD(){
   document.getElementById('camui').classList.remove('hidden');
   document.getElementById('shardN').textContent = shardsGot;
   document.getElementById('lvlN').textContent = level;
-  document.getElementById('pillHint').style.display = pillsHeld > 0 ? 'inline' : 'none';
+  const pillHintEl = document.getElementById('pillHint');
+  pillHintEl.style.display = pillsHeld > 0 ? 'inline' : 'none';
+  pillHintEl.textContent = 'E · PILLS ×' + pillsHeld;   // v3.14 — the pocket count rides the hint
   document.getElementById('gunHint').style.display = gunHeld ? 'inline' : 'none';
   document.getElementById('lampDot').classList.toggle('off', !flashOn);
   updateMouseHint();                     // v3.13 — show/hide the capture hint with the state
@@ -2703,10 +2717,8 @@ function nextLevel(){
   player.x = cellX(1); player.z = cellZ(1); player.yaw = spawnYaw(); player.pitch = 0;
   updateHUD();
   document.getElementById('luN').textContent = level;
-  show('levelup');
-  document.getElementById('levelup').classList.add('pass');
-  clearTimeout(luTO);
-  luTO = setTimeout(()=>{ if(state==='playing' && level===L) show(null); }, 1700);
+  // v3.14 — the card is raised at the door and waits for the GO DOWN button;
+  // no auto-hide timer, no auto-advance.
 }
 
 // v2 — the death is a sequence: it steps in, you come apart.
@@ -3349,6 +3361,16 @@ document.getElementById('deadRetry').addEventListener('click', e=>{
   if(fsPref && !fsOn()) setFullscreen(true);
   grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
 });
+// v3.14 — the card at the stair head: it waits. the click is the door.
+document.getElementById('luGo').addEventListener('click', e=>{
+  e.stopPropagation();
+  A.resumeAll();
+  nextLevel();                       // rebuilds the floor — and no longer raises the card itself
+  state='playing';
+  show(null);
+  if(fsPref && !fsOn()) setFullscreen(true);
+  grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
+});
 document.getElementById('deadMenu').addEventListener('click', e=>{
   e.stopPropagation();
   state='title';
@@ -3941,7 +3963,14 @@ function update(dt, t){
     }
     // win check — stand in the exit cell
     if(doorOpen && Math.floor(player.x/C)===exitCell[0] && Math.floor(player.z/C)===exitCell[1]){
-      nextLevel(); return;
+      // v3.14 — the stair down waits for your hand: freeze the floor, release the cage,
+      // raise the card. the GO DOWN button is the only way down.
+      state = 'levelup';
+      A.droneSet(0); A.pursuitSet(0);
+      document.exitPointerLock && document.exitPointerLock();
+      document.getElementById('luN').textContent = level + 1;
+      show('levelup');
+      return;
     }
   }
 
