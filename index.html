@@ -718,7 +718,7 @@ function setupShards(){
 // if you're the sort who notices guides.
 let ceilLights = [];
 const fixMat = new THREE.MeshLambertMaterial({color:0x191b1f}); ps1ify(fixMat);
-const glowMat = new THREE.MeshBasicMaterial({color:0x3a4452}); ps1ify(glowMat);
+const glowMat = new THREE.MeshBasicMaterial({color:0x4a5566}); ps1ify(glowMat);   // v3.16 — a lit face, not a smudge
 const fixGeo = new THREE.BoxGeometry(0.55, 0.09, 0.2);
 const glowGeo = new THREE.PlaneGeometry(0.46, 0.13);
 function setupCeilingLights(){
@@ -766,10 +766,10 @@ function setupCeilingLights(){
     glow.rotation.x = Math.PI/2;
     glow.position.set(px, WH-0.10, pz);
     worldGroup.add(glow);
-    const light = new THREE.PointLight(0xaebccb, 3.2, 17, 1.7);   // weak, cold — a hint, not a lamp
+    const light = new THREE.PointLight(0xaebccb, 4.5, 22, 1.5);   // v3.16 — still a hint, but it sheds a wider, gentler pool
     light.position.set(px, WH-0.4, pz);
     worldGroup.add(light);
-    ceilLights.push({light, base:3.2, phase:Math.random()*Math.PI*2, dipT:0});
+    ceilLights.push({light, base:4.5, phase:Math.random()*Math.PI*2, dipT:0});
   }
 }
 
@@ -783,10 +783,12 @@ function setupCeilingLights(){
 // v3.8 — the dark between them was too absolute. coverage roughly doubled
 // (density 13%→24%, spacing 5→4 cells, reach 8.5→9.5) so a faint glimmer
 // follows you through the whole facility. still nightlights — never a lit room.
+// v3.16 — and now they actually light the environment: wider, gentler pools
+// plus a +25% hemisphere/ambient lift within 7m of a lamp.
 let ambLights = [];
 const ambFixGeo = new THREE.BoxGeometry(0.34, 0.07, 0.14);
 const ambGlowGeo = new THREE.PlaneGeometry(0.28, 0.09);
-const dimGlowMat = new THREE.MeshBasicMaterial({color:0x242a32}); ps1ify(dimGlowMat);
+const dimGlowMat = new THREE.MeshBasicMaterial({color:0x39424e}); ps1ify(dimGlowMat);   // v3.16 — reads as a lit fixture
 function setupAmbientLights(){
   ambLights = [];
   if(!worldGroup) return;
@@ -810,7 +812,7 @@ function setupAmbientLights(){
     glow.rotation.x = Math.PI/2;
     glow.position.set(px, WH-0.08, pz);
     worldGroup.add(glow);
-    const light = new THREE.PointLight(0x93a7bb, 0.9 + Math.random()*0.5, 9.5, 1.9);   // a nightlight, not a lamp — v3.8 reach 8.5→9.5
+    const light = new THREE.PointLight(0x93a7bb, 1.5 + Math.random()*0.6, 15, 1.45);   // v3.16 — still a nightlight, but it now sheds a soft ambient pool (was 0.9–1.4 / 9.5 / 1.9)
     light.position.set(px, WH-0.35, pz);
     worldGroup.add(light);
     ambLights.push({light, base:light.intensity, phase:Math.random()*Math.PI*2, dipT:0});
@@ -3961,7 +3963,10 @@ function update(dt, t){
       }
     }
     // ----- ceiling lights (v3) + ambient lamps (v3.6): they breathe, and sometimes one browns out -----
+    let nearestLamp = Infinity;
     for(const L of ceilLights.concat(ambLights)){
+      const ld = Math.hypot(L.light.position.x - player.x, L.light.position.z - player.z);
+      if(ld < nearestLamp) nearestLamp = ld;
       if(L.dipT > 0){
         L.dipT -= dt;
         L.light.intensity = L.base * 0.08;
@@ -3970,6 +3975,12 @@ function update(dt, t){
         L.light.intensity = L.base * (0.86 + 0.14*Math.sin(t*1.7 + L.phase));
       }
     }
+    // v3.16 — the lamps light the room, not just the floor beneath them: near
+    // one, the hemisphere/ambient fill lifts up to +25% (fading out by 7m), so
+    // the whole environment gets a slight ambient glow instead of a hot spot
+    const ambLift = 1 + 0.25 * clamp(1 - nearestLamp/7, 0, 1);
+    hemi.intensity = HEMI_BASE * lightScale * ambLift;
+    amb.intensity  = AMB_BASE  * lightScale * ambLift;
     // ----- the pistol (v2) -----
     if(gun && !gun.userData.taken){
       gun.rotation.y += dt*0.8;
