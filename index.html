@@ -34,6 +34,11 @@
     font-size:12px;letter-spacing:3px;color:#7d786c;opacity:.8;font-variant-numeric:tabular-nums;}
   #camui .rec{width:8px;height:8px;border-radius:50%;background:#b8322e;
     box-shadow:0 0 6px rgba(184,50,46,.7);animation:recblink 1.3s steps(2,end) infinite;}
+  /* v3.15 — the bodycam is the gauge: the REC light quickens as the mind frays */
+  #camui.frayed .rec{animation:recblink .65s steps(2,end) infinite;}
+  #camui.broken .rec{animation:recblink .28s steps(2,end) infinite;background:#ff5148;
+    box-shadow:0 0 8px rgba(255,81,72,.9);}
+  #camui.broken{color:#c9b49a;}
   @keyframes recblink{0%,58%{opacity:1}59%,100%{opacity:.12}}
   #say{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:13px;
     letter-spacing:5px;color:#a39d8d;opacity:0;transition:opacity .5s;}
@@ -2407,10 +2412,32 @@ let dying = 0;              // >0 while the torn-apart death sequence is running
 let goreParts = [];         // flesh/bone chunks in flight
 let deadSnap = false;       // death sequence: has the face snapped in yet?
 
+// v3.15 — hallucination props live a few cells off, in the open if possible,
+// instead of spawning anywhere on the map (where you could never see them).
+// Returns a [cx, cz] cell, or null when the ring around you is solid wall.
+function nearPick(minCells, maxCells){
+  const pcx = Math.floor(player.x/C), pcz = Math.floor(player.z/C);
+  const eye = new THREE.Vector3(player.x, 1.5, player.z);
+  const los = [], any = [];
+  for(let dx=-maxCells; dx<=maxCells; dx++)
+    for(let dz=-maxCells; dz<=maxCells; dz++){
+      const cheb = Math.max(Math.abs(dx), Math.abs(dz));
+      if(cheb < minCells || cheb > maxCells) continue;
+      const nx = pcx+dx, nz = pcz+dz;
+      if(nx<0||nx>=GW||nz<0||nz>=GH||grid[nx][nz]!==0) continue;
+      any.push([nx, nz]);
+      if(lineOfSight(eye, new THREE.Vector3(cellX(nx), 1.5, cellZ(nz)))) los.push([nx, nz]);
+    }
+  const pool = los.length ? los : any;
+  if(!pool.length) return null;
+  return pool[(Math.random()*pool.length)|0];
+}
+
 function doCreepyEvent(){
   const roll = Math.random(), low = sanity < 55;
   const cells = floorCells();
   const pick = () => cells[(Math.random()*cells.length)|0];
+  let perceived = true;   // v3.15 — a hallucination you never saw/heard costs nothing
   if(roll < 0.045 && halluTex.length && !deathScene.active){
     // v3.7 — the rare one: it doesn't flicker across the room. it's already here.
     evHallu('slam');
@@ -2428,23 +2455,30 @@ function doCreepyEvent(){
     // a distant scream
     A.scream(rand(-1,1), 0.05 + (1-sanity/100)*0.05);
   } else if(roll < 0.70 || low){
-    // a silhouette, far away, gone before you can look twice
-    if(cells.length){
-      const [cx,cz] = pick();
+    // a silhouette, a few cells off, gone before you can look twice
+    const spot = nearPick(2, 4);
+    if(spot){
+      const [cx,cz] = spot;
       ghostMesh.position.set(cellX(cx), 1.15, cellZ(cz));
       ghostMesh.lookAt(player.x, 1.1, player.z);
       ghostT = 0.45 + Math.random()*0.35;
       A.staticBurst(A.panFrom(ghostMesh.position));
-    }
+      // seen only if the wall between you isn't eating it
+      perceived = lineOfSight(new THREE.Vector3(player.x, 1.5, player.z),
+                              new THREE.Vector3(cellX(cx), 1.15, cellZ(cz)));
+    } else perceived = false;
   } else if(roll < 0.84 || low){
     // something on the floor, just over there
-    if(cells.length){
-      const [cx,cz] = pick();
+    const spot = nearPick(2, 4);
+    if(spot){
+      const [cx,cz] = spot;
       corpseMesh.position.set(cellX(cx), 0, cellZ(cz));
       corpseMesh.rotation.y = rand(0, Math.PI*2);
       corpseT = 2.4 + Math.random();
       A.creak(A.panFrom(corpseMesh.position));
-    }
+      perceived = lineOfSight(new THREE.Vector3(player.x, 1.5, player.z),
+                              new THREE.Vector3(cellX(cx), 1.5, cellZ(cz)));
+    } else perceived = false;
   } else if(roll < 0.94){
     // a face. one instant. — v3.7: now wearing one of the four embedded faces
     evHallu('flick');
@@ -2454,7 +2488,7 @@ function doCreepyEvent(){
     glitch = Math.max(glitch, 0.4);
     A.thump(0, 0.3, 42, 20);
   }
-  sanity = clamp(sanity - rand(2, 5), 0, 100);
+  if(perceived) sanity = clamp(sanity - rand(2, 5), 0, 100);   // v3.15 — unseen costs nothing
   if(state==='playing') updateHUD();
 }
 
@@ -2475,16 +2509,18 @@ function evHallu(which, faceIdx){
     A.thump(0, 0.5, 34, 22);                             // the stinger underneath
     glitch = Math.max(glitch, 0.85);
   } else if(which==='ghost'){
-    if(cells.length){
-      const [cx,cz] = cellPick();
+    const spot = nearPick(2, 4) || (cells.length ? cellPick() : null);
+    if(spot){
+      const [cx,cz] = spot;
       ghostMesh.position.set(cellX(cx), 1.15, cellZ(cz));
       ghostMesh.lookAt(player.x, 1.1, player.z);
       ghostT = 0.45 + Math.random()*0.35;
       A.staticBurst(A.panFrom(ghostMesh.position));
     }
   } else if(which==='corpse'){
-    if(cells.length){
-      const [cx,cz] = cellPick();
+    const spot = nearPick(2, 4) || (cells.length ? cellPick() : null);
+    if(spot){
+      const [cx,cz] = spot;
       corpseMesh.position.set(cellX(cx), 0, cellZ(cz));
       corpseMesh.rotation.y = rand(0, Math.PI*2);
       corpseT = 2.4 + Math.random();
@@ -2590,9 +2626,20 @@ function camForward(){
 }
 
 const camtsEl = document.getElementById('camts');
+const camuiEl = document.getElementById('camui');
+// v3.15 — diegetic sanity gauge: the bodycam's REC light quickens as the mind
+// frays (<55) and strobes in the CHAOS band (<15). No bar, no number — the
+// camera itself is failing. effSanity, so a snap-out visibly steadies it.
+function updateCamSignal(){
+  if(!camuiEl) return;
+  const s = (state==='playing') ? effSanity : 100;
+  camuiEl.classList.toggle('frayed', s < 55 && s >= 15);
+  camuiEl.classList.toggle('broken', s < 15);
+}
 function updateHUD(){
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('camui').classList.remove('hidden');
+  updateCamSignal();
   document.getElementById('shardN').textContent = shardsGot;
   document.getElementById('lvlN').textContent = level;
   const pillHintEl = document.getElementById('pillHint');
@@ -3549,19 +3596,23 @@ let last = performance.now();
 
 function updateAudio(dt){
   if(!A.ctx) return;
-  // random ambient events
+  // random ambient events — v3.15: the pill's calm window silences this
+  // pool too (it used to keep firing through the quiet); reschedule, don't
+  // burst, when the calm wears off
   if(state==='playing'){
     if(performance.now()/1000 > nextEventT){
       nextEventT = performance.now()/1000 + rand(8,22) * (doorOpen ? 0.55 : 1) * Math.pow(0.92, level-1);
-      const r=Math.random();
-      const pan = rand(-0.9,0.9);
-      if(r<0.22) A.slam(pan);
-      else if(r<0.40) A.whisper(pan, rand(0.05,0.13));
-      else if(r<0.52) A.knock(pan);
-      else if(r<0.64) A.creak(pan);
-      else if(r<0.72) A.staticBurst(pan);
-      else if(r<0.85) { A.whisper(pan,0.1); glitch=Math.max(glitch,0.25); }
-      else { const l=pick(beacons); if(l){ A.thump(A.panFrom(new THREE.Vector3(l.x,0,l.z)), 0.25, 70, 30); } }
+      if(calmT <= 0){
+        const r=Math.random();
+        const pan = rand(-0.9,0.9);
+        if(r<0.22) A.slam(pan);
+        else if(r<0.40) A.whisper(pan, rand(0.05,0.13));
+        else if(r<0.52) A.knock(pan);
+        else if(r<0.64) A.creak(pan);
+        else if(r<0.72) A.staticBurst(pan);
+        else if(r<0.85) { A.whisper(pan,0.1); glitch=Math.max(glitch,0.25); }
+        else { const l=pick(beacons); if(l){ A.thump(A.panFrom(new THREE.Vector3(l.x,0,l.z)), 0.25, 70, 30); } }
+      }
     }
     // heartbeat
     hbT -= dt;
@@ -3634,27 +3685,29 @@ function update(dt, t){
   // ----- sanity -----
   if(state==='playing'){
     // drain over time, faster when the figure is close or you've seen it
-    let drain = (doorOpen ? 0.58 : 0.40) * (1 + (level-1)*0.04);   // v3.5 — slower fray; the deeper you go, the faster it still comes
+    let drain = (doorOpen ? 0.44 : 0.30) * (1 + (level-1)*0.04);   // v3.15 — slower fray: idle full→0 is ~5 min, so CHAOS is earned by figures, not the clock
+    let proxDrain = 0;                                          // proximity + stare, capped together
     for(const F of figures){
       if(!F.mesh.visible) continue;
       const d = Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z);
-      if(d < 9) drain += (9-d)*0.45;
-      if(F.st.stareT > 0.12) drain += 7.5;                   // v2.1 — holding its gaze bleeds your mind
+      if(d < 9) proxDrain += (9-d)*0.45;
+      if(F.st.stareT > 0.25) proxDrain += 4.5;                  // v3.15 — a quarter-second grace, then the gaze bleeds your mind
     }
+    drain += Math.min(proxDrain, 6);                            // v3.15 — close + staring never exceeds 6/s
     if(sanity < 50) drain += (50-sanity)*0.012;      // it snowballs
     sanity -= drain * dt;
     if(calmT > 0){
       calmT -= dt;
       if(calmT <= 0) creepyT = Math.min(creepyT, performance.now()/1000 + 8);
-      else if(calmT > 4) sanity = Math.min(100, sanity + 3.0*dt);  // the pill holds
+      else if(calmT > 20) sanity = Math.min(100, sanity + 3.0*dt);  // v3.15 — the pill holds for its first 10s only; the rest of the calm is just quiet
     }
     sanity = clamp(sanity, 0, 100);
     // head-shake "snap out" — rapid motion temporarily pulls the world back into focus
     if(snapCD > 0) snapCD -= dt;
     if(shakeHeat > 0) shakeHeat = Math.max(0, shakeHeat - dt/1.1);
     if(shakeHeat > 0.6 && snapCD <= 0){
-      sanity = Math.min(100, sanity + 2.2);        // a small reprieve — nowhere near a pill
-      snapCD = 1.6;
+      sanity = Math.min(100, sanity + 4.0);        // v3.15 — a real reprieve — still nowhere near a pill
+      snapCD = 1.2;
       A.swish();
     }
     effSanity = lerp(sanity, 100, shakeHeat*0.5);  // up to 50% pullback while you're still shaking
@@ -3703,6 +3756,7 @@ function update(dt, t){
         doCreepyEvent();
         const base = 10 + (sanity/100)*12;             // lower sanity → more frequent
         creepyT = base + rand(-2, 3);
+        ambT = Math.max(ambT, 4);                       // v3.15 — one system at a time: dread waits its turn
       }
       // ambient dread — subtle wrongness, more common as the mind frays
       ambT -= dt;
@@ -4239,13 +4293,20 @@ function update(dt, t){
     deathTick(dt, t);
   }
 
-  // bodycam timestamp — scrambles when the signal tears
+  // bodycam timestamp — scrambles when the signal tears; a fraying mind
+  // (v3.15) makes the clock stutter on its own, CHAOS makes it lie often
   if(state==='playing' || state==='dead'){
+    updateCamSignal();
     const s = Math.floor((performance.now()-playStart)/1000);
     let str = String(Math.floor(s/3600)).padStart(2,'0')+':'+
               String(Math.floor(s/60)%60).padStart(2,'0')+':'+
               String(s%60).padStart(2,'0');
-    if(glitch>0.45 && Math.random()<0.6){
+    let scrambleP = (glitch>0.45) ? 0.6 : 0;
+    if(state==='playing'){
+      if(effSanity < 55) scrambleP = Math.max(scrambleP, dt*1.5);   // ~1.5 stutters a second
+      if(effSanity < 15) scrambleP = Math.max(scrambleP, dt*5);    // the clock loses its grip
+    }
+    if(Math.random()<scrambleP){
       str = str.split('').map(ch => ch===':' ? ':' :
         (Math.random()<0.5 ? String((Math.random()*16)|0) : ch)).join('');
     }
