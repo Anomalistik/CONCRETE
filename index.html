@@ -42,6 +42,13 @@
   @keyframes recblink{0%,58%{opacity:1}59%,100%{opacity:.12}}
   #say{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:13px;
     letter-spacing:5px;color:#a39d8d;opacity:0;transition:opacity .5s;}
+  /* v3.20 — comfort captions for audio cues, and the shard hold-to-take prompt */
+  #cap{position:absolute;left:0;right:0;bottom:70px;text-align:center;font-size:12px;
+    letter-spacing:4px;color:#7d786c;opacity:0;transition:opacity .4s;}
+  #shardHold{position:absolute;left:0;right:0;bottom:92px;text-align:center;font-size:12px;
+    letter-spacing:5px;color:#e8c87a;opacity:0;transition:opacity .25s;text-shadow:0 0 8px #000;}
+  /* v3.20 — reduce-strobe: the CHAOS REC light keeps its warning, loses the seizure */
+  #camui.calm.broken .rec{animation:recblink .55s steps(2,end) infinite;}
   #mouseHint{position:absolute;left:0;right:0;bottom:22px;text-align:center;font-size:11px;
     letter-spacing:4px;color:#8a857a;opacity:.9;pointer-events:none;display:none;
     text-shadow:0 0 6px #000;}
@@ -58,6 +65,8 @@
   <div id="lensBlood" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;"></div>
   <div id="hud" class="hidden">LVL <span class="n" id="lvlN">1</span> &nbsp;·&nbsp; SHARDS <span class="n" id="shardN">0</span>/6 &nbsp;·&nbsp; <span id="pillHint" class="n" style="display:none">E · PILLS</span> &nbsp;·&nbsp; <span id="gunHint" class="n" style="display:none;color:#d8c8a0">LMB · ONE SHOT</span> &nbsp;·&nbsp; LAMP <span class="n" id="lampDot">●</span></div>
   <div id="say"></div>
+  <div id="cap"></div>
+  <div id="shardHold">HOLDING…</div>
   <div id="camui" class="hidden"><span class="rec"></span><span id="camts">00:00:00</span></div>
   <div id="mouseHint">MOUSE CAPTURE DIDN'T TAKE — THE VIEW FOLLOWS YOUR CURSOR ANYWAY</div>
 
@@ -66,6 +75,7 @@
     <div class="enter">— CLICK TO ENTER —</div>
     <button id="setOpenTitle" style="margin-top:26px;font:12px ui-monospace,'Courier New',monospace;letter-spacing:6px;padding:10px 26px;background:none;border:1px solid #45413a;color:#8a857a;cursor:pointer;">SETTINGS</button>
     <div class="warn">MOUSE + WASD &nbsp;·&nbsp; F LAMP &nbsp;·&nbsp; E PILLS &nbsp;·&nbsp; LEFT CLICK — ONE SHOT &nbsp;·&nbsp; M MUTE</div>
+    <div class="warn" id="bestLine" style="margin-top:14px;">BEST DEPTH 1</div>
   </div>
 
   <div id="pause" class="overlay hidden">
@@ -91,6 +101,17 @@
         <button id="fovMinus" style="width:38px;padding:9px 0;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;font-size:15px;">-</button>
         <span id="fovVal" style="font:14px ui-monospace,'Courier New',monospace;color:#d8d2c2;min-width:44px;text-align:center;">78</span>
         <button id="fovPlus" style="width:38px;padding:9px 0;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;font-size:15px;">+</button>
+      </div>
+    </div>
+    <h2 style="margin-top:36px;">COMFORT</h2>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:16px;">
+      <div style="display:flex;align-items:center;gap:18px;font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;color:#8a857a;">
+        CAPTIONS
+        <button id="capBtn" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 26px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">OFF</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:18px;font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;color:#8a857a;">
+        REDUCE STROBE
+        <button id="strobeBtn" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 26px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">OFF</button>
       </div>
     </div>
     <div class="enter" id="setBack" style="cursor:pointer;">— BACK —</div>
@@ -707,6 +728,7 @@ function setupShards(){
     const m = new THREE.Mesh(shardGeo, shardMat);
     m.position.set(cellX(x)+rand(-0.6,0.6), 1.2, cellZ(z)+rand(-0.6,0.6));
     m.userData.taken=false;
+    m.userData.progress=0;   // v3.20 — hold-to-take: seconds of standing in the radius
     worldGroup.add(m);
     return m;
   });
@@ -1059,7 +1081,7 @@ function makeFigure(){
 function updateFigureAnim(F, dt, t){
   const figure = F.mesh, fig = F.st;
   const P = figure.userData.parts;
-  const hs = figLevel.heightScale;                         // v2 — per-level height (it grows deeper)
+  const hs = figLevel.heightScale * (fig.role==='anchor' ? 1.08 : fig.role==='flanker' ? 0.96 : 1);   // v3.20 — anchors loom, flankers crouch
   figure.scale.set(
     lerp(figure.scale.x, hs,        Math.min(1, dt*7)),
     lerp(figure.scale.y, hs*1.12,   Math.min(1, dt*7)),
@@ -1115,6 +1137,7 @@ function spawnFigure(vanishT){
   scene.add(mesh);
   const st = {
     active:false, encounters:0, vanishT: vanishT,
+    role:'hunter',   // v3.20 — hunter (chase) / flanker (cuts corners) / anchor (posts by shards)
     walkPhase:Math.random()*6.28, amp:0, ampT:0, moved:0, stepT:0, mood:0, moodT:2,
     hiddenStepT:rand(0.5,1.1), hiddenT:0, revealT:12, huntT:0,
     stareT:0,
@@ -1146,9 +1169,12 @@ function clearFigures(){
 function spawnPack(){
   clearFigures();
   const cap = figureCap();
+  // v3.20 — roles grow with the pack: one hunter; a flanker joins at depth 3;
+  // an anchor takes post at depth 6. The pack stops being three copies of one idea.
+  const roles = ['hunter', 'flanker', 'anchor'];
   const join = [rand(4,6), rand(26,42), rand(55,80)];
-  for(let i=0;i<cap;i++) spawnFigure(join[i] + rand(0,3));
-  dbgLog('pack spawned: '+figures.length+' mourner(s) — joins in '+figures.map(F=>F.st.vanishT.toFixed(0)+'s').join(', ')+'s');
+  for(let i=0;i<cap;i++) spawnFigure(join[i] + rand(0,3)).st.role = roles[i];
+  dbgLog('pack spawned: '+figures.length+' mourner(s) — '+figures.map(F=>F.st.role+'@'+F.st.vanishT.toFixed(0)+'s').join(', '));
 }
 
 // v2 — per-level look: it gets taller, and its eyes burn hotter — white → yellow → red
@@ -1282,6 +1308,11 @@ function lineOfSight(a, b){
   return true;
 }
 
+// v3.20 — light discipline: a lit corridor draws the dark in. The reveal
+// timer decays faster with the lamp burning (more so close in), slower in the
+// dark. A dead lamp (lampBroken) is its own, much faster factor, as before.
+function lampDraw(d){ if(lampBroken) return 1; if(!flashOn) return 0.75; return d < 12 ? 1.5 : 1.25; }
+
 // v3.19 — figures are bodies, not ghosts. The LOS branch (charge / back off /
 // circle) and the wounded retreat used to move in pure straight lines with
 // no collision, so they pushed through corners and walls and sat embedded.
@@ -1311,6 +1342,35 @@ function nearestFloorCell(x, z){
       if(nx>=0&&nx<GW&&nz>=0&&nz<GH&&grid[nx][nz]===0) return [cellX(nx), cellZ(nz)];
     }
   return null;
+}
+
+// v3.20 — anchors take post near a shard or the exit, out of sight, in the
+// 6–16m band: close enough to matter, far enough that you don't walk into it.
+function anchorSpot(F){
+  const targets = shards.filter(s=>!s.userData.taken).map(s=>[Math.floor(s.position.x/C), Math.floor(s.position.z/C)]);
+  if(exitCell) targets.push(exitCell);
+  if(!targets.length) return false;
+  const p = new THREE.Vector3(player.x, 0, player.z);
+  let best = null, bestScore = Infinity;
+  for(const [tx, tz] of targets){
+    for(let dx=-3; dx<=3; dx++) for(let dz=-3; dz<=3; dz++){
+      const x = tx+dx, z = tz+dz;
+      if(x<0||x>=GW||z<0||z>=GH||grid[x][z]!==0) continue;
+      const q = new THREE.Vector3(cellX(x), 0, cellZ(z));
+      const d = q.distanceTo(p);
+      if(d < 6 || d > 16) continue;
+      if(lineOfSight(p, q)) continue;
+      const score = Math.hypot(x-tx, z-tz) + Math.abs(d-10)*0.1;
+      if(score < bestScore){ bestScore = score; best = q; }
+    }
+  }
+  if(!best) return false;
+  F.mesh.position.copy(best);
+  F.mesh.position.y = 0;
+  F.mesh.scale.setScalar(0.12);        // it condenses out of the dark — on post
+  F.mesh.visible = true;
+  dbgLog('#'+figures.indexOf(F)+' anchor took post at ['+best.x.toFixed(1)+', '+best.z.toFixed(1)+'] d='+best.distanceTo(p).toFixed(1)+'m');
+  return true;
 }
 
 function placeFigureNear(F, minD, maxD){
@@ -1917,12 +1977,16 @@ const A = {
     if(!this.ctx) return;
     const n=this.ctx, t=n.currentTime;
     const g=this.out(0,0.14);
+    // v3.20 — the clip: all three sines used to start at the same instant and
+    // ramp 0 → 0.5 in 20ms. stagger the real starts and soften the attack so
+    // the chord blooms instead of slamming the master.
     [520,524,780].map(f=>this.pw(f)).forEach((f,i)=>{
       const o=this.osc('sine',f);
-      const eg=n.createGain(); eg.gain.setValueAtTime(0,t+i*0.02);
-      eg.gain.linearRampToValueAtTime(0.5,t+0.02+i*0.02);
-      eg.gain.exponentialRampToValueAtTime(0.001,t+0.7);
-      o.connect(eg); eg.connect(g); o.start(t); o.stop(t+0.75);
+      const st=t+i*0.035;
+      const eg=n.createGain(); eg.gain.setValueAtTime(0,st);
+      eg.gain.linearRampToValueAtTime(0.32,st+0.06);
+      eg.gain.exponentialRampToValueAtTime(0.001,st+0.7);
+      o.connect(eg); eg.connect(g); o.start(st); o.stop(st+0.75);
     });
   },
   click(){
@@ -2456,6 +2520,21 @@ let effSanity = 100;        // sanity after snap-out pullback — drives every e
 let level = 1;
 let bestLevel = parseInt(localStorage.getItem('ps1h_best')||'1',10);
 if(!Number.isFinite(bestLevel) || bestLevel < 1) bestLevel = 1;
+// v3.20 — run records: fastest descent to depth 6, plus per-run tallies
+let bestTime6 = 0;
+try{ bestTime6 = parseInt(localStorage.getItem('ps1h_best6')||'0',10); if(!Number.isFinite(bestTime6)||bestTime6<0) bestTime6=0; }catch(e){}
+let runStats = { shots:0, hits:0, pills:0, wounded:0, shards:0 };
+function runElapsedSec(){ return playStart > 0 ? Math.max(0, Math.floor((performance.now()-playStart)/1000)) : 0; }
+function fmtClock(sec){ return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'); }
+function runStatsLine(){
+  return 'SHARDS ' + runStats.shards + ' · SHOTS ' + runStats.hits + '/' + runStats.shots +
+         ' · PILLS ' + runStats.pills + ' · WOUNDED ' + runStats.wounded;
+}
+function updateBestLine(){
+  const el = document.getElementById('bestLine');
+  if(!el) return;
+  el.textContent = 'BEST DEPTH ' + bestLevel + (bestTime6 ? ' · DEPTH 6 IN ' + fmtClock(bestTime6) : '');
+}
 let gun = null;             // the pistol lying in the world (one shot, one wound)
 let gunHeld = false;        // in hand, one bullet
 let gunFlashT = 0;          // muzzle flash + recoil timer
@@ -2489,22 +2568,25 @@ function doCreepyEvent(){
   const cells = floorCells();
   const pick = () => cells[(Math.random()*cells.length)|0];
   let perceived = true;   // v3.15 — a hallucination you never saw/heard costs nothing
-  if(roll < 0.045 && halluTex.length && !deathScene.active){
+  if(roll < (reduceStrobe ? 0.012 : 0.045) && halluTex.length && !deathScene.active){
     // v3.7 — the rare one: it doesn't flicker across the room. it's already here.
+    // v3.20 — reduce-strobe: the slam is far rarer
     evHallu('slam');
   } else if(roll < 0.16 && !lampBroken){
     // the lamp dies — you have to shake it back to life
     lampBroken = true; lampTaps = 0; lampAutoT = 0;
     lampArmed = true;
     lampNeed = 3 + ((Math.random()*3)|0);
-    A.lampFizzle();
+    A.lampFizzle(); caption('[lamp fizzles out]');
     glitch = Math.max(glitch, 0.3);
   } else if(roll < 0.40){
     // a whisper, hard into one ear
     A.whisper(Math.random()<0.5 ? -0.95 : 0.95, 0.13 + (1-sanity/100)*0.1);
+    caption('[whisper — close]');
   } else if(roll < 0.56){
     // a distant scream
     A.scream(rand(-1,1), 0.05 + (1-sanity/100)*0.05);
+    caption('[distant scream]');
   } else if(roll < 0.70 || low){
     // a silhouette, a few cells off, gone before you can look twice
     const spot = nearPick(2, 4);
@@ -2514,6 +2596,7 @@ function doCreepyEvent(){
       ghostMesh.lookAt(player.x, 1.1, player.z);
       ghostT = 0.45 + Math.random()*0.35;
       A.staticBurst(A.panFrom(ghostMesh.position));
+      caption('[a silhouette, gone]');
       // seen only if the wall between you isn't eating it
       perceived = lineOfSight(new THREE.Vector3(player.x, 1.5, player.z),
                               new THREE.Vector3(cellX(cx), 1.15, cellZ(cz)));
@@ -2527,6 +2610,7 @@ function doCreepyEvent(){
       corpseMesh.rotation.y = rand(0, Math.PI*2);
       corpseT = 2.4 + Math.random();
       A.creak(A.panFrom(corpseMesh.position));
+      caption('[a shape on the floor]');
       perceived = lineOfSight(new THREE.Vector3(player.x, 1.5, player.z),
                               new THREE.Vector3(cellX(cx), 1.5, cellZ(cz)));
     } else perceived = false;
@@ -2538,6 +2622,7 @@ function doCreepyEvent(){
     blackoutT = 1.6 + Math.random()*1.2;
     glitch = Math.max(glitch, 0.4);
     A.thump(0, 0.3, 42, 20);
+    caption('[the lights die]');
   }
   if(perceived) sanity = clamp(sanity - rand(2, 5), 0, 100);   // v3.15 — unseen costs nothing
   if(state==='playing') updateHUD();
@@ -2558,7 +2643,8 @@ function evHallu(which, faceIdx){
     slamT = 0.10 + Math.random()*0.08;
     A.staticBurst(0);
     A.thump(0, 0.5, 34, 22);                             // the stinger underneath
-    glitch = Math.max(glitch, 0.85);
+    caption('[a face — half a metre away]');
+    glitch = Math.max(glitch, reduceStrobe ? 0.45 : 0.85);   // v3.20 — softer when strobe is reduced
   } else if(which==='ghost'){
     const spot = nearPick(2, 4) || (cells.length ? cellPick() : null);
     if(spot){
@@ -2567,6 +2653,7 @@ function evHallu(which, faceIdx){
       ghostMesh.lookAt(player.x, 1.1, player.z);
       ghostT = 0.45 + Math.random()*0.35;
       A.staticBurst(A.panFrom(ghostMesh.position));
+      caption('[a silhouette, gone]');
     }
   } else if(which==='corpse'){
     const spot = nearPick(2, 4) || (cells.length ? cellPick() : null);
@@ -2576,6 +2663,7 @@ function evHallu(which, faceIdx){
       corpseMesh.rotation.y = rand(0, Math.PI*2);
       corpseT = 2.4 + Math.random();
       A.creak(A.panFrom(corpseMesh.position));
+      caption('[a shape on the floor]');
     }
   } else if(which==='flick'){
     if(halluTex.length){
@@ -2585,21 +2673,26 @@ function evHallu(which, faceIdx){
     flickMesh.visible = true;
     faceFlickT = 0.09 + Math.random()*0.05;
     A.staticBurst(0);
-    glitch = Math.max(glitch, 0.5);
+    caption('[a face flickers]');
+    glitch = Math.max(glitch, reduceStrobe ? 0.3 : 0.5);
   } else if(which==='whisper'){
     A.whisper(Math.random()<0.5 ? -0.95 : 0.95, 0.13 + (1-sanity/100)*0.1);
+    caption('[whisper — close]');
   } else if(which==='scream'){
     A.scream(rand(-1,1), 0.05 + (1-sanity/100)*0.05);
+    caption('[distant scream]');
   } else if(which==='blackout'){
     blackoutT = 1.6 + Math.random()*1.2;
     glitch = Math.max(glitch, 0.4);
     A.thump(0, 0.3, 42, 20);
+    caption('[the lights die]');
   } else if(which==='lamp'){
     if(!lampBroken){
       lampBroken = true; lampTaps = 0; lampAutoT = 0;
       lampArmed = true;
       lampNeed = 3 + ((Math.random()*3)|0);
       A.lampFizzle();
+      caption('[lamp fizzles out]');
       glitch = Math.max(glitch, 0.3);
     }
   } else {
@@ -2622,12 +2715,24 @@ function say(text, dur=3.2){
   clearTimeout(sayTO);
   sayTO=setTimeout(()=>{ el.style.opacity=0; }, dur*1000);
 }
+// v3.20 — comfort captions: a quiet text shadow for the audio cues, shown
+// only when the CAPTIONS toggle is on. Never overrides say().
+let capTO = null;
+function caption(text){
+  if(!captionsOn) return;
+  const el=document.getElementById('cap');
+  if(!el) return;
+  el.textContent = text; el.style.opacity=1;
+  clearTimeout(capTO);
+  capTO=setTimeout(()=>{ el.style.opacity=0; }, 2200);
+}
 
 // v2 — the one shot. left click. the bullet is spent whether it hits or misses.
 function fireGun(){
   if(state!=='playing' || dying>0 || gunFlashT>0) return;
   if(!gunHeld) return;
   gunHeld = false;
+  runStats.shots++;                        // v3.20 — every trigger pull counts
   gunFlashT = 0.4;
   A.gunshot(0);
   glitch = Math.max(glitch, 0.55);
@@ -2658,6 +2763,7 @@ function fireGun(){
     if(t > 0 && t < hitD){ hitF = F; hitD = t; }
   }
   if(hitF){
+    runStats.hits++; runStats.wounded++;            // v3.20 — a wound, counted
     hitF.st.wounded = true;                         // v3.5 — temporary: the wound closes, and it comes back
     hitF.st.healT = WOUND_HEAL_T;                   // the clock on the wound
     hitF.st.fleeT = 7.0;                            // the window: it runs, high and blind
@@ -2686,6 +2792,7 @@ function updateCamSignal(){
   const s = (state==='playing') ? effSanity : 100;
   camuiEl.classList.toggle('frayed', s < 55 && s >= 15);
   camuiEl.classList.toggle('broken', s < 15);
+  camuiEl.classList.toggle('calm', reduceStrobe);   // v3.20 — slower REC strobe when strobe is reduced
 }
 function updateHUD(){
   document.getElementById('hud').classList.remove('hidden');
@@ -2719,6 +2826,7 @@ function startGame(){
   genMaze();
   level = 1;                        // v3.9 — a new run always starts on floor one
   shardsGot=0; doorOpen=false; pillsHeld=0;   // v3.9 — fresh floor, and empty pockets
+  runStats = { shots:0, hits:0, pills:0, wounded:0, shards:0 };   // v3.20 — fresh tallies
   spawnPack(); faceMesh.visible=false; scaring=0;
   flashV=0; glitch=0; proximity=0; heartbeatBoost=0;
   dying=0; deadSnap=false; clearDeathScene();
@@ -2771,9 +2879,9 @@ function winGame(){
   ghostMesh.visible=false; corpseMesh.visible=false; flickMesh.visible=false;
   slamMesh.visible=false; slamT=0; A.bellowStop(0.5);   // v3.7 — the room goes quiet, bellow and all
   flashV=1;
-  const s=Math.floor((performance.now()-playStart)/1000);
-  const mm=String(Math.floor(s/60)).padStart(2,'0'), ss=String(s%60).padStart(2,'0');
-  document.getElementById('winStats').textContent = `TIME ${mm}:${ss}  ·  IT NEVER STOPS MOVING`;
+  const s=runElapsedSec();
+  document.getElementById('winStats').textContent =
+    `TIME ${fmtClock(s)} · DEPTH ${level} · ${runStatsLine()}`;
   show('win');
   document.exitPointerLock && document.exitPointerLock();
 }
@@ -2787,6 +2895,14 @@ function nextLevel(){
     bestLevel = level;
     try{ localStorage.setItem('ps1h_best', String(bestLevel)); }catch(e){}
   }
+  if(level >= 6){   // v3.20 — the first time a run reaches depth 6, and every faster return
+    const el = runElapsedSec();
+    if(el > 0 && (!bestTime6 || el < bestTime6)){
+      bestTime6 = el;
+      try{ localStorage.setItem('ps1h_best6', String(bestTime6)); }catch(e){}
+    }
+  }
+  updateBestLine();
   // the wound wears off down here — and the pack only grows. new, taller, less forgiving things.
   shardsGot = 0; doorOpen = false;                  // fresh floor: the door is closed, the shards are new
   clearFigures();
@@ -3290,12 +3406,10 @@ function killPlayer(){
     try{ localStorage.setItem('ps1h_best', String(bestLevel)); }catch(e){}
   }
   const ft = Math.floor((performance.now()-floorStart)/1000);
-  const ftm = String(Math.floor(ft/60)).padStart(2,'0'), fts = String(ft%60).padStart(2,'0');
-  const rt = Math.floor((performance.now()-playStart)/1000);
-  const rtm = String(Math.floor(rt/60)).padStart(2,'0'), rts = String(rt%60).padStart(2,'0');
-  const wounded = figures.filter(F=>F.st.wounded).length;
+  const rt = runElapsedSec();
   document.getElementById('deadStats').textContent =
-    `LEVEL ${level} REACHED · BEST ${bestLevel} · FLOOR ${ftm}:${fts} · RUN ${rtm}:${rts} · WOUNDED ${wounded}`;
+    `LEVEL ${level} REACHED · BEST ${bestLevel} · FLOOR ${fmtClock(ft)} · RUN ${fmtClock(rt)} · ${runStatsLine()}`;
+  updateBestLine();
   document.exitPointerLock && document.exitPointerLock();
 }
 
@@ -3325,6 +3439,7 @@ addEventListener('keydown', e=>{
   }
   if(k==='e' && state==='playing' && pillsHeld > 0){
     pillsHeld--;
+    runStats.pills++;                             // v3.20 — counted
     sanity = Math.min(100, sanity + 55);          // v3.5 — they actually do something now
     calmT = 30;                          // the world goes quiet for a while
     lampBroken = false; lampTaps = 0; lampAutoT = 0; lampArmed = false;   // pills spare you the ambush
@@ -3500,12 +3615,20 @@ addEventListener('blur', ()=>{ if(state==='playing'){ state='paused'; A.droneSet
 // ----------------------------- settings ---------------------------
 const SET_KEY = 'ps1h_set';
 let fov = 78, fsPref = true;   // fullscreen by default (v3.4) — an explicit OFF in settings still wins
+let reduceStrobe = false, captionsOn = false;   // v3.20 — comfort toggles
 try{
   const _s = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
   if(Number.isFinite(_s.fov)) fov = Math.round(clamp(_s.fov, 60, 100));
   fsPref = _s.fs !== false;
+  reduceStrobe = _s.reduceStrobe === true;
+  captionsOn = _s.captions === true;
 }catch(e){}
-function saveSet(){ try{ localStorage.setItem(SET_KEY, JSON.stringify({fov:fov, fs:fsPref})); }catch(e){} }
+function saveSet(){ try{ localStorage.setItem(SET_KEY, JSON.stringify({fov:fov, fs:fsPref, reduceStrobe:reduceStrobe, captions:captionsOn})); }catch(e){} }
+function updateComfortBtns(){
+  const c = document.getElementById('capBtn'), s = document.getElementById('strobeBtn');
+  if(c) c.textContent = captionsOn ? 'ON' : 'OFF';
+  if(s) s.textContent = reduceStrobe ? 'ON' : 'OFF';
+}
 function applyFov(v){
   fov = Math.round(clamp(v, 60, 100));
   camera.fov = fov; camera.updateProjectionMatrix();
@@ -3530,16 +3653,19 @@ function setFullscreen(on){
 }
 document.addEventListener('fullscreenchange', updateFsBtn);
 let setReturn = 'title';
-function openSettings(from){ setReturn = from; updateFsBtn(); show('settings'); }
+function openSettings(from){ setReturn = from; updateFsBtn(); updateComfortBtns(); show('settings'); }
 document.getElementById('fsBtn').addEventListener('click', e=>{ e.stopPropagation(); setFullscreen(!fsPref); });
 document.getElementById('fovMinus').addEventListener('click', e=>{ e.stopPropagation(); applyFov(fov-2); });
 document.getElementById('fovPlus').addEventListener('click', e=>{ e.stopPropagation(); applyFov(fov+2); });
 document.getElementById('setBack').addEventListener('click', e=>{ e.stopPropagation(); show(setReturn); });
 document.getElementById('setOpenTitle').addEventListener('click', e=>{ e.stopPropagation(); openSettings('title'); });
 document.getElementById('setOpenPause').addEventListener('click', e=>{ e.stopPropagation(); openSettings('pause'); });
+document.getElementById('capBtn').addEventListener('click', e=>{ e.stopPropagation(); captionsOn = !captionsOn; saveSet(); updateComfortBtns(); });
+document.getElementById('strobeBtn').addEventListener('click', e=>{ e.stopPropagation(); reduceStrobe = !reduceStrobe; saveSet(); updateComfortBtns(); updateCamSignal(); });
 // apply the saved lens on boot
 camera.fov = fov; camera.updateProjectionMatrix();
 document.getElementById('fovVal').textContent = fov;
+updateFsBtn(); updateComfortBtns(); updateBestLine();
 
 // ----------------------------- v3.3 debug panel ---------------------------
 // pause-menu actions: spawn the pistol, trigger the hunt, live light controls.
@@ -3781,7 +3907,7 @@ function update(dt, t){
     if(effSanity < 15){
       const c = 1 - effSanity/15;
       frightT = Math.max(frightT, 0.55 + c*0.4);   // shader cranked hard: melt, double-vision, color sickness
-      if(Math.random() < dt*(1.5 + c*4)) glitch = Math.max(glitch, 0.45 + Math.random()*0.7);
+      if(Math.random() < dt*(1.5 + c*4)) glitch = Math.max(glitch, reduceStrobe ? 0.35 : 0.45 + Math.random()*0.7);   // v3.20 — capped when strobe is reduced
       if(Math.random() < dt*(0.5 + c*1.2)){        // random terrors stabbing out of nowhere
         const r=Math.random(), pan=rand(-0.9,0.9);
         if(r<0.35) A.staticBurst(pan);
@@ -3938,26 +4064,52 @@ function update(dt, t){
   }
 
   // ----- shards -----
+  // v3.20 — hold-to-take: standing in the radius fills the shard over
+  // SHARD_HOLD seconds; a figure watching you (visible, not wounded, in LOS
+  // within 8m) stalls the fill and bleeds a little off it — never a reset.
+  // Walking away bleeds progress back slowly. The shard swells as it fills.
+  const SHARD_HOLD = 1.4;
+  const holdEl = document.getElementById('shardHold');
+  if(holdEl && state!=='playing') holdEl.style.opacity = '0';
   if(state==='playing'){
+    let holding = false;
     shards.forEach(s=>{
       if(s.userData.taken) return;
       s.rotation.y += dt*1.5;
       s.position.y = 1.15 + Math.sin(t*2 + s.position.x)*0.12;
       const d = Math.hypot(s.position.x-player.x, s.position.z-player.z);
+      const pr = clamp((s.userData.progress||0)/SHARD_HOLD, 0, 1);
+      s.scale.setScalar(1 + pr*0.35 + (pr>0 ? Math.sin(t*3)*0.04 : 0));
       if(d < 1.3){
-        s.userData.taken = true; s.visible=false;
-        shardsGot++; updateHUD(); A.pickup();
-        glitch=Math.max(glitch,0.3);
-        if(shardsGot>=6){
-          doorOpen = true;
-          A.door();
-          beaconT = 1.2;                       // first chime lands almost right away
-          glitch=Math.max(glitch,0.5);
-        } else {
-          setTimeout(()=>{ if(state==='playing') A.whisper(A.panFrom(s.position), 0.12); }, rand(800,2500));
+        holding = true;
+        let watched = false;
+        for(const F of figures){
+          if(!F.mesh.visible || F.st.wounded || F.st.calmT > 0) continue;
+          if(Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z) >= 8) continue;
+          if(lineOfSight(new THREE.Vector3(player.x,1.5,player.z),
+                         new THREE.Vector3(F.mesh.position.x,1.5,F.mesh.position.z))){ watched = true; break; }
         }
+        s.userData.progress = watched
+          ? Math.max(0, (s.userData.progress||0) - dt*0.35)
+          : Math.min(SHARD_HOLD, (s.userData.progress||0) + dt);
+        if(s.userData.progress >= SHARD_HOLD){
+          s.userData.taken = true; s.visible=false;
+          shardsGot++; runStats.shards++; updateHUD(); A.pickup();
+          glitch=Math.max(glitch,0.3);
+          if(shardsGot>=6){
+            doorOpen = true;
+            A.door();
+            beaconT = 1.2;                       // first chime lands almost right away
+            glitch=Math.max(glitch,0.5);
+          } else {
+            setTimeout(()=>{ if(state==='playing') A.whisper(A.panFrom(s.position), 0.12); }, rand(800,2500));
+          }
+        }
+      } else if(s.userData.progress > 0){
+        s.userData.progress = Math.max(0, (s.userData.progress||0) - dt*0.5);
       }
     });
+    if(holdEl) holdEl.style.opacity = holding ? '1' : '0';
     // ----- pills -----
     pills.forEach(p=>{
       if(p.mesh.userData.taken) return;
@@ -4104,7 +4256,7 @@ function update(dt, t){
       if(!fig.active){
         fig.vanishT -= dt;
         if(fig.vanishT <= 0){
-          if(placeFigureNear(F, Math.max(1.2 - fig.encounters*0.15, 0.9)*C, 3.4*C)){   // v2.4 — scaled to cell size: the rooms around you
+          if((fig.role==='anchor' && anchorSpot(F)) || placeFigureNear(F, Math.max(1.2 - fig.encounters*0.15, 0.9)*C, 3.4*C)){   // v2.4 — scaled to cell size: the rooms around you; v3.20 — anchors post first
             fig.active = true;
             dbgLog('#'+figures.indexOf(F)+' join timer fired → ACTIVE (encounters='+fig.encounters+')');
             fig.ampT = 1; fig.stepT = 0.4;
@@ -4150,6 +4302,7 @@ function update(dt, t){
         if(fig.screamT <= 0){
           fig.screamT = rand(7,18);
           A.huntScream(A.panFrom(figure.position), fig.voice, clamp(0.16*(1-d/16), 0.03, 0.16));
+          if(d < 14) caption('[it screams — its voice]');
           glitch = Math.max(glitch, 0.1);
           dbgLog('#'+figures.indexOf(F)+' hunt scream ('+(fig.voice.up?'rising':'falling')+', f0='+fig.voice.f0.toFixed(0)+'Hz)');
         }
@@ -4213,6 +4366,22 @@ function update(dt, t){
           }
           fig.stepT -= dt;
           if(fig.stepT <= 0){ fig.stepT = 0.55; A.fstep(A.panFrom(f), clamp(1.6 - d/10, 0.15, 0.6), fig.pitch); }
+        } else if(fig.role==='anchor'){
+          // v3.20 — the anchor guards its post: it charges only inside 3.5m,
+          // backs off beyond 6m, and circles in between. It does not chase
+          // you across the floor — it makes the shard expensive.
+          em.color.copy(figLevel.eyeBase);
+          const dir = tmpV.subVectors(p, f).setY(0).normalize();
+          let spd;
+          if(d < 3.5){ spd = Math.min(3.2, (0.8 + 0.6*Math.sin(t*1.1))* (1 + (level-1)*0.02)); }
+          else if(d > 6){ dir.multiplyScalar(-1); spd = 1.2; }
+          else { dir.set(-dir.z, 0, dir.x); spd = 1.4; }
+          const sp = spd * dt;
+          figMove(f, dir.x*sp, dir.z*sp);
+          fig.moved += sp; fig.ampT = Math.max(fig.ampT, 0.7);
+          fig.stepT -= dt;
+          if(fig.stepT <= 0){ fig.stepT = 0.5; A.fstep(A.panFrom(f), clamp(1.4 - d/10, 0.12, 0.7), fig.pitch); }
+          if(d < 1.9){ killPlayer(); return; }
         } else {
           // its pace breathes — a lurch, a pause, a lurch. the lurch outruns you.
           const fin = doorOpen ? 1 : 0;
@@ -4220,13 +4389,17 @@ function update(dt, t){
           if(fig.moodT <= 0){
             fig.moodT = rand(2.0, 5.0) * (1 - fin*0.45);
             const r = Math.random();
-            fig.mood = fin ? (r<0.5?0 : r<0.78?1 : 2) : (r<0.82?0 : 2);
+            // v3.20 — flankers circle instead of charging straight at you
+            fig.mood = fig.role==='flanker'
+              ? (fin ? (r<0.4?0 : r<0.7?2 : 1) : (r<0.45?0 : 2))
+              : (fin ? (r<0.5?0 : r<0.78?1 : 2) : (r<0.82?0 : 2));
           }
           const pace = clamp(0.5 + 0.5*Math.sin(t*0.9 + fig.encounters*0.13 + Math.sin(t*0.23)*1.8), 0.1, 1);
           const moodSp = fig.mood===1 ? 0.45 : fig.mood===2 ? 0.6 : 1;
           // the ceiling — even at full lurch it is never quite fast enough. you can always bleed away. barely.
           // (v3.12 — or run: a fraying mind runs fast… and pays for every meter in sanity)
-          const spd = Math.min((0.6 + pace*3.7) * moodSp * (1 + fin*0.25) * Math.min(1 + (level-1)*0.04, 1.15), 3.55);
+          // v3.20 — light discipline: a lit corridor draws the dark in closer
+          const spd = Math.min((0.6 + pace*3.7) * moodSp * (1 + fin*0.25) * Math.min(1 + (level-1)*0.04, 1.15) * (flashOn && !lampBroken ? 1.12 : 1), 3.55);
           const sp = spd * dt;
           const dir = tmpV.subVectors(p,f).setY(0).normalize();
           if(fig.mood===1) dir.multiplyScalar(-1);                    // it backs off — testing you
@@ -4252,7 +4425,10 @@ function update(dt, t){
         // v3.11 — and the wounded never re-close: what you shot stays gone. it sprints,
         // it re-condenses somewhere far, and until the wound closes it holds there —
         // it does not creep back down the maze at you.
-        if(fig.calmT <= 0 && !fig.wounded && d > 4.0 && curD !== -1){   // v3.8 — while it's regrouping, it doesn't creep closer
+        // v3.20 — anchors do not flow-field hunt: they hold their post out of
+        // sight and wait for LOS. Flankers may sidestep onto equal-ground
+        // cells, cutting corners instead of walking the shortest path.
+        if(fig.role!=='anchor' && fig.calmT <= 0 && !fig.wounded && d > 4.0 && curD !== -1){   // v3.8 — while it's regrouping, it doesn't creep closer
           let bx=-1, bz=-1, bd=Infinity;
           [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
             const nx=fx0+dx, nz=fz0+dz;
@@ -4261,9 +4437,9 @@ function update(dt, t){
               if(dv!==-1 && dv<bd){ bd=dv; bx=nx; bz=nz; }
             }
           });
-          if(bx!==-1 && bd < curD){
+          if(bx!==-1 && (fig.role==='flanker' ? bd <= curD : bd < curD)){
             const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
-            const sp=Math.min((0.6+pace*2.4)*(1+fin*0.25)*Math.min(1+(level-1)*0.03,1.15),3.2)*dt;
+            const sp=Math.min((0.6+pace*2.4)*(1+fin*0.25)*Math.min(1+(level-1)*0.03,1.15)*(fig.role==='flanker'?0.9:1),3.2)*dt;
             const step = Math.min(sp, len*0.98);
             figMove(f, dx/len*step, dz/len*step);                     // v3.19 — collide, don't tunnel
             fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
@@ -4279,7 +4455,7 @@ function update(dt, t){
         // (v3.8 — not while it's calm: the regrouping holds, the ambush waits;
         //  v3.11 — and never while it's wounded: a shot figure is running, not hunting —
         //  it doesn't get to reappear at your shoulder)
-        if(fig.calmT <= 0 && !fig.wounded) fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1);
+        if(fig.calmT <= 0 && !fig.wounded) fig.revealT -= dt * (lampBroken ? 3.0 : 1) * (doorOpen ? 1.6 : 1) * lampDraw(d);   // v3.20 — light discipline
         if(fig.calmT <= 0 && fig.revealT <= 0){
           if(revealFigure(F, Math.random()<0.7)){
             fig.encounters++;
