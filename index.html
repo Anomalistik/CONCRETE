@@ -1282,6 +1282,37 @@ function lineOfSight(a, b){
   return true;
 }
 
+// v3.19 — figures are bodies, not ghosts. The LOS branch (charge / back off /
+// circle) and the wounded retreat used to move in pure straight lines with
+// no collision, so they pushed through corners and walls and sat embedded.
+// Axis-separated movement, like the player's blocked(): a blocked axis
+// slides along the wall instead of embedding in it.
+const FIG_R = 0.35;
+function figBlocked(x, z){
+  for(const ox of [-FIG_R, FIG_R]) for(const oz of [-FIG_R, FIG_R]){
+    const cx = Math.floor((x+ox)/C), cz = Math.floor((z+oz)/C);
+    if(cx<0||cx>=GW||cz<0||cz>=GH) return true;
+    if(grid[cx][cz]===1) return true;
+  }
+  return false;
+}
+function figMove(f, dx, dz){
+  if(!figBlocked(f.x + dx, f.z)) f.x += dx;
+  if(!figBlocked(f.x, f.z + dz)) f.z += dz;
+}
+// nearest floor-cell centre to (x, z) — the escape hatch if a figure is
+// somehow inside a wall cell (then the flow field reads -1 and it froze)
+function nearestFloorCell(x, z){
+  const cx = Math.floor(x/C), cz = Math.floor(z/C);
+  for(let r=1; r<=Math.max(GW, GH); r++)
+    for(let dx=-r; dx<=r; dx++) for(let dz=-r; dz<=r; dz++){
+      if(Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      const nx = cx+dx, nz = cz+dz;
+      if(nx>=0&&nx<GW&&nz>=0&&nz<GH&&grid[nx][nz]===0) return [cellX(nx), cellZ(nz)];
+    }
+  return null;
+}
+
 function placeFigureNear(F, minD, maxD){
   const floors = floorCells();
   const p = new THREE.Vector3(player.x, 0, player.z);
@@ -4105,6 +4136,12 @@ function update(dt, t){
       }
       const p = new THREE.Vector3(player.x,0,player.z);
       const f = figure.position;
+      // v3.19 — never live inside a wall: snap back to the nearest floor centre
+      // (a wall cell reads -1 on the flow field, which used to freeze it forever)
+      if(grid[Math.floor(f.x/C)] && grid[Math.floor(f.x/C)][Math.floor(f.z/C)] === 1){
+        const near = nearestFloorCell(f.x, f.z);
+        if(near){ f.x = near[0]; f.z = near[1]; }
+      }
       const d = p.distanceTo(f);
       const los = lineOfSight(p, f);
       // v3.6 — its own cry, on its own clock. the hunt has a sound, and it's its sound
@@ -4144,8 +4181,8 @@ function update(dt, t){
         if(bx!==-1){
           const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
           const sp=6.8*dt;                                          // v3.8 — the escape is a sprint
-          f.x += dx/len*Math.min(sp, len*0.98);
-          f.z += dz/len*Math.min(sp, len*0.98);
+          const step = Math.min(sp, len*0.98);
+          figMove(f, dx/len*step, dz/len*step);                     // v3.19 — collide, don't tunnel
           fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
           if(fig.dripT <= 0){                                     // v3.2 — it bleeds a trail as it runs
             fig.dripT = rand(0.22, 0.4);
@@ -4168,7 +4205,7 @@ function update(dt, t){
           fig.dripT -= dt;
           const dir = tmpV.subVectors(f,p).setY(0).normalize();
           const sp = 1.05*dt;
-          f.x += dir.x*sp; f.z += dir.z*sp;
+          figMove(f, dir.x*sp, dir.z*sp);                           // v3.19 — back off along walls, not through them
           fig.moved += sp; fig.ampT = Math.max(fig.ampT, 0.6);
           if(fig.dripT <= 0){
             fig.dripT = rand(0.3, 0.5);
@@ -4194,7 +4231,7 @@ function update(dt, t){
           const dir = tmpV.subVectors(p,f).setY(0).normalize();
           if(fig.mood===1) dir.multiplyScalar(-1);                    // it backs off — testing you
           else if(fig.mood===2) dir.set(-dir.z, 0, dir.x);           // it circles the room
-          f.addScaledVector(dir, sp);
+          figMove(f, dir.x*sp, dir.z*sp);                            // v3.19 — charge / back / circle against walls, never through
           fig.moved += sp; fig.ampT = Math.max(fig.ampT, 1);
           fig.stepT -= dt;
           if(fig.stepT <= 0){
@@ -4227,8 +4264,8 @@ function update(dt, t){
           if(bx!==-1 && bd < curD){
             const dx=cellX(bx)-f.x, dz=cellZ(bz)-f.z, len=Math.hypot(dx,dz)||1;
             const sp=Math.min((0.6+pace*2.4)*(1+fin*0.25)*Math.min(1+(level-1)*0.03,1.15),3.2)*dt;
-            f.x += dx/len*Math.min(sp, len*0.98);
-            f.z += dz/len*Math.min(sp, len*0.98);
+            const step = Math.min(sp, len*0.98);
+            figMove(f, dx/len*step, dz/len*step);                     // v3.19 — collide, don't tunnel
             fig.moved += sp; fig.ampT=Math.max(fig.ampT,1);
           }
         }
