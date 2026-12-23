@@ -1142,7 +1142,7 @@ function spawnFigure(vanishT){
     hiddenStepT:rand(0.5,1.1), hiddenT:0, revealT:12, huntT:0,
     stareT:0,
     pitch: rand(0.88, 1.14),    // v2.3 — each mourner has a different weight; you can hear which one
-    voice: makeVoice(), screamT: rand(1.5, 4),   // v3.6 — its own hunt scream, on its own clock
+    voice: makeVoice(), screamT: rand(6, 14),   // v3.6 — its own hunt scream, on its own clock; v3.23 — first cry delayed
     wounded:false, fleeT:0, dripT:0, healT:0, calmT:0   // v2 — the bullet's wound: staggers, then flees; v3.2 — it bleeds a trail; v3.5 — the wound closes on its own; v3.8 — the calm after a shot: it's regrouping elsewhere
   };
   mesh.userData.eyes[2].color.copy(figLevel.eyeBase);
@@ -4342,14 +4342,20 @@ function update(dt, t){
       const d = p.distanceTo(f);
       const los = lineOfSight(p, f);
       // v3.6 — its own cry, on its own clock. the hunt has a sound, and it's its sound
+      // v3.23 — much rarer: 22–40s between cries (was 7–18s), and only if it
+      // is within 20m — past that the floor volume made it cry from across
+      // the level at the same level as one at the door. The reveal
+      // announcement (revealFigure) is separate and untouched.
       if(!fig.wounded && fig.fleeT<=0){
         fig.screamT -= dt;
         if(fig.screamT <= 0){
-          fig.screamT = rand(7,18);
-          A.huntScream(A.panFrom(figure.position), fig.voice, clamp(0.16*(1-d/16), 0.03, 0.16));
-          if(d < 14) caption('[it screams — its voice]');
-          glitch = Math.max(glitch, 0.1);
-          dbgLog('#'+figures.indexOf(F)+' hunt scream ('+(fig.voice.up?'rising':'falling')+', f0='+fig.voice.f0.toFixed(0)+'Hz)');
+          fig.screamT = rand(22,40);
+          if(d < 20){
+            A.huntScream(A.panFrom(figure.position), fig.voice, clamp(0.16*(1-d/16), 0.03, 0.16));
+            if(d < 14) caption('[it screams — its voice]');
+            glitch = Math.max(glitch, 0.1);
+            dbgLog('#'+figures.indexOf(F)+' hunt scream ('+(fig.voice.up?'rising':'falling')+', f0='+fig.voice.f0.toFixed(0)+'Hz)');
+          }
         }
       }
       // pursuit pressure — what feeds the descending drone: close, and actively hunting
