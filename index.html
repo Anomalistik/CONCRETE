@@ -1502,11 +1502,15 @@ function lampAmbush(){
 function figureStare(F, dt, lookDir){
    // stare mechanic — per mourner: holding its gaze bleeds your sanity,
    // but it does NOT vanish. it does not care that you are looking.
-   if(!F.mesh.visible) return;
+   // v3.22 — only a gaze you can actually SEE: line of sight required, and
+   // the timer resets when the figure is hidden, so it can never keep
+   // bleeding you through a wall or after vanishing.
+   if(!F.mesh.visible){ F.st.stareT = 0; return; }
    const to = new THREE.Vector3().subVectors(F.mesh.position, camera.position);
    const facing = lookDir.dot(to.clone().normalize()) > 0.55;
-   F.st.stareT = facing ? F.st.stareT + dt : 0;
-   if(facing) glitch = Math.max(glitch, 0.35);                // the signal doesn't like what you're looking at
+   const seen = lineOfSight(new THREE.Vector3(player.x, 0, player.z), F.mesh.position);
+   F.st.stareT = (facing && seen) ? F.st.stareT + dt : 0;
+   if(facing && seen) glitch = Math.max(glitch, 0.35);        // the signal doesn't like what you're looking at
 }
 
 // jumpscare face — the mourner's long pale head, sunken slits, gaping mouth
@@ -1603,7 +1607,7 @@ const A = {
   ctx:null, master:null, noise:null,
   dGain:null, dPre:null, dLP:null, dO1:null, dO2:null,
   pG:null, pO:null, pNG:null, pR1:null,
-  bellowBuf:null, bellowBusy:false, bellowSrc:null, bellowG:null,   // v3.7 — bellow state
+  bellowBuf:null, bellowBusy:false, bellowSrc:null, bellowG:null, bellowP:null, bellowPan:0, bellowGain:0.3,   // v3.7 — bellow state; v3.22 — panner kept so pan/gain can track the figure
   growlBuf:null, growlBusy:false, screamBuf:null, screamBusy:false,   // v3.10 — the two real screams
   init(){
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1745,19 +1749,36 @@ const A = {
   bellowStart(pan=0, gain=0.3){
     if(!this.ctx) return;
     if(!this.bellowBuf){ this.bellowEnsure(); return; }   // not decoded yet — try again next frame
-    if(this.bellowSrc) return;                            // already looping — it just keeps roaring
+    if(this.bellowSrc){
+      // v3.22 — already looping: TRACK, don't keep the first frame's pan/gain
+      // forever. The manager calls this every frame with the figure's current
+      // position, so the loop sweeps and swells as it closes — and fades as
+      // it peels away — instead of roaring from one frozen spot.
+      this.bellowPan=pan; this.bellowGain=gain;
+      try{
+        if(this.bellowG) this.bellowG.gain.setTargetAtTime(Math.max(0.0001, gain), this.ctx.currentTime, 0.08);
+        if(this.bellowP) this.bellowP.pan.setTargetAtTime(clamp(pan, -1, 1), this.ctx.currentTime, 0.08);
+      }catch(e){}
+      return;
+    }
     const n=this.ctx, t=n.currentTime;
-    const g=this.out(pan, gain);
+    // own chain (not out()) so the panner node stays reachable for tracking
+    const g=n.createGain(); g.gain.value=gain;
+    let p=null;
+    if(n.createStereoPanner){
+      p=n.createStereoPanner(); p.pan.value=clamp(pan, -1, 1);
+      g.connect(p); p.connect(this.master);
+    } else g.connect(this.master);
     const s=n.createBufferSource();
     s.buffer=this.bellowBuf; s.loop=true;                 // the loop point is seamless — it never ends
     s.connect(g);
     s.start(t);
-    this.bellowSrc=s; this.bellowG=g;
+    this.bellowSrc=s; this.bellowG=g; this.bellowP=p; this.bellowPan=pan; this.bellowGain=gain;
   },
   bellowStop(fade=0.35){
     if(!this.bellowSrc || !this.ctx) return;
     const t=this.ctx.currentTime, s=this.bellowSrc, g=this.bellowG;
-    this.bellowSrc=null; this.bellowG=null;
+    this.bellowSrc=null; this.bellowG=null; this.bellowP=null;
     try{
       g.gain.cancelScheduledValues(t);
       g.gain.setValueAtTime(Math.max(g.gain.value,0.0001), t);
@@ -3606,11 +3627,11 @@ document.addEventListener('pointerlockchange', ()=>{
     if(state==='paused'){ state='playing'; show(null); }
   } else {
     lockFallback = false;                // lost the cage mid-run: the next resume asks again
-    if(state==='playing'){ state='paused'; A.droneSet(0); A.pursuitSet(0); show('pause'); }
+    if(state==='playing'){ state='paused'; A.droneSet(0); A.pursuitSet(0); A.bellowStop(0.3); show('pause'); }
   }
   updateMouseHint();
 });
-addEventListener('blur', ()=>{ if(state==='playing'){ state='paused'; A.droneSet(0); A.pursuitSet(0); show('pause'); } });
+addEventListener('blur', ()=>{ if(state==='playing'){ state='paused'; A.droneSet(0); A.pursuitSet(0); A.bellowStop(0.3); show('pause'); } });
 
 // ----------------------------- settings ---------------------------
 const SET_KEY = 'ps1h_set';
@@ -3866,6 +3887,12 @@ function update(dt, t){
     let proxDrain = 0;                                          // proximity + stare, capped together
     for(const F of figures){
       if(!F.mesh.visible) continue;
+      // v3.22 — proximity only counts when you can SEE it. Before, a figure
+      // hunting through the maze within 9m drained you through walls —
+      // sanity loss you could never explain, as if it were in the walls.
+      // (The idle / door-open baseline above is the only drain that does
+      // not need eyes on it, and it is the same everywhere.)
+      if(!lineOfSight(new THREE.Vector3(player.x, 0, player.z), F.mesh.position)) continue;
       const d = Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z);
       if(d < 9) proxDrain += (9-d)*0.45;
       if(F.st.stareT > 0.25) proxDrain += 4.5;                  // v3.15 — a quarter-second grace, then the gaze bleeds your mind
@@ -4251,7 +4278,7 @@ function update(dt, t){
       // v3.14 — the stair down waits for your hand: freeze the floor, release the cage,
       // raise the card. the GO DOWN button is the only way down.
       state = 'levelup';
-      A.droneSet(0); A.pursuitSet(0);
+      A.droneSet(0); A.pursuitSet(0); A.bellowStop(0.3);   // v3.22 — the frozen floor is quiet
       document.exitPointerLock && document.exitPointerLock();
       document.getElementById('luN').textContent = level + 1;
       show('levelup');
@@ -4521,15 +4548,23 @@ function update(dt, t){
       const fig = F.st;
       if(fig.wounded || fig.fleeT > 0 || fig.calmT > 0) continue;   // v3.8 — regrouping figures don't feed the bellow
       const dd = Math.hypot(F.mesh.position.x-player.x, F.mesh.position.z-player.z);
-      const hot = (fig.mood===0 && dd<8) || doorOpen || (dd<6 && lineOfSight(new THREE.Vector3(player.x,0,player.z), F.mesh.position));
+      // v3.22 — doorOpen alone used to make ANY visible figure hot at ANY
+      // distance, so with the exit open the bellow roared constantly from
+      // across the map. Now the hunt must actually be near: within 12m and
+      // (charging, or the door open, or in your line of sight). A figure
+      // across the level is not hunting you yet — it is just present.
+      const seen = dd < 12 && lineOfSight(new THREE.Vector3(player.x,0,player.z), F.mesh.position);
+      const hot = dd < 12 && (fig.mood===0 || doorOpen || seen);
       if(hot && dd < rageD){ rageD = dd; rageFig = F; }
     }
     if(rageFig){
       // v3.8 — proximity sets the heat (the same falloff the gain uses); a charging
       // mood (mood 0) runs hotter than one that circles or backs off. the bellow's
       // pitch rides it — higher and tighter the closer it gets.
-      const heat = clamp(1 - rageD/16, 0, 1) * (rageFig.st.mood===0 ? 1 : 0.55);
-      A.bellowStart(A.panFrom(rageFig.mesh.position), clamp(0.34*(1-rageD/16), 0.10, 0.55));
+      // v3.22 — falloff is now over the 12m hot radius, so gain/pitch really
+      // fade out as it retreats instead of hitting a floor at 0.10 / 0.34.
+      const heat = clamp(1 - rageD/12, 0, 1) * (rageFig.st.mood===0 ? 1 : 0.55);
+      A.bellowStart(A.panFrom(rageFig.mesh.position), clamp(0.42*(1-rageD/12), 0.06, 0.42));
       A.bellowRate(heat);
     }
     else if(A.bellowSrc) A.bellowStop(0.3);
