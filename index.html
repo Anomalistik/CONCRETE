@@ -4164,6 +4164,18 @@ function update(dt, t){
       }
     }
     // ----- ceiling lights (v3) + ambient lamps (v3.6): they breathe, and sometimes one browns out -----
+    // v3.21 — when a figure is hunting (active, visible, not wounded/regrouping,
+    // within 12m), the whole lighting circuit panics: every lamp strobes at
+    // high frequency with random dropouts, deeper the closer it gets. A
+    // telegraph you can feel in the walls before you see it.
+    let huntHeat = 0;
+    for(const F of figures){
+      if(!F.st.active || !F.mesh.visible || F.st.wounded || F.st.fleeT > 0 || F.st.calmT > 0) continue;
+      const dd = Math.hypot(F.mesh.position.x - player.x, F.mesh.position.z - player.z);
+      if(dd >= 12) continue;
+      const seen = lineOfSight(new THREE.Vector3(player.x, 0, player.z), F.mesh.position);
+      huntHeat = Math.max(huntHeat, clamp(1 - dd/12, 0, 1) * (seen ? 1 : 0.55));
+    }
     let nearestLamp = Infinity;
     for(const L of ceilLights.concat(ambLights)){
       const ld = Math.hypot(L.light.position.x - player.x, L.light.position.z - player.z);
@@ -4171,6 +4183,12 @@ function update(dt, t){
       if(L.dipT > 0){
         L.dipT -= dt;
         L.light.intensity = L.base * 0.08;
+      } else if(huntHeat > 0.12){
+        const strobeCalm = reduceStrobe ? 0.45 : 1;   // v3.20 — comfort: slower, shallower strobe
+        const fast = Math.sin(t*43*strobeCalm + L.phase*9) * Math.sin(t*31*strobeCalm + L.phase*4);
+        let k = 0.55 + 0.45*fast;                     // 0.1 … 1.0, strobing at ~7–11 Hz
+        if(Math.random() < huntHeat * (reduceStrobe ? 0.08 : 0.25)) k *= 0.15;   // random dropouts
+        L.light.intensity = L.base * ((reduceStrobe ? 0.45 : 0.25) + (reduceStrobe ? 0.55 : 0.75)*k) * (0.5 + 0.5*huntHeat);
       } else {
         if(Math.random() < dt*0.05) L.dipT = 0.07 + Math.random()*0.18;
         L.light.intensity = L.base * (0.86 + 0.14*Math.sin(t*1.7 + L.phase));
