@@ -3800,7 +3800,7 @@ document.addEventListener('mousemove', e=>{
   if(state!=='playing') return;
   // v3.13 — the cage, or raw deltas when the cage is dead: the view answers either way
   if(document.pointerLockElement!==canvas && !lockFallback) return;
-  player.yaw   -= e.movementX * 0.0022;
+  player.yaw   -= e.movementX * 0.0034;   // yaw exaggerated — bodycam throws the head sideways
   player.pitch -= e.movementY * 0.0022;
   player.pitch = clamp(player.pitch, -1.25, 1.25);
   mouseVel += Math.abs(e.movementX) + Math.abs(e.movementY);
@@ -4345,7 +4345,7 @@ function update(dt, t){
   // slightly, and wobbles back into place (bobblehead). underdamped on purpose.
   const sdt = Math.min(dt, 0.05);
   const wrapPi = a => ((a + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI;
-  viewYawVel   += (380 * wrapPi(player.yaw - viewYaw)   - 23 * viewYawVel)   * sdt;
+  viewYawVel   += (180 * wrapPi(player.yaw - viewYaw)   - 13.5 * viewYawVel) * sdt;  // looser than pitch — yaw swings wide and wobbles back
   viewPitchVel += (380 * (player.pitch - viewPitch)     - 23 * viewPitchVel) * sdt;
   viewYaw   += viewYawVel   * sdt;
   viewPitch += viewPitchVel * sdt;
