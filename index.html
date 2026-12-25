@@ -3023,7 +3023,8 @@ let viewYawVel = 0, viewPitchVel = 0;     // spring velocities — head inertia 
 let headRoll = 0, headRollVel = 0;        // strafe lean
 let headX = 0, headXVel = 0;              // sideways head shift
 let strafeX = 0;                          // current lateral input (-1..1)
-let mouseVel = 0;
+let turnRoll = 0, turnRollVel = 0;        // camera bank while flicking left/right
+let mouseVel = 0, mouseVelX = 0;          // mouseVel: magnitude; mouseVelX: signed horizontal
 
 function say(text, dur=3.2){
   const el=document.getElementById('say');
@@ -3150,7 +3151,7 @@ function startGame(){
   dying=0; deadSnap=false; clearDeathScene();
   beacons.length=0;
   player.x=cellX(1); player.z=cellZ(1); player.yaw=spawnYaw(); player.pitch=0;
-  viewYaw = player.yaw; viewPitch = 0; viewYawVel = viewPitchVel = headRoll = headRollVel = headX = headXVel = 0;
+  viewYaw = player.yaw; viewPitch = 0; viewYawVel = viewPitchVel = headRoll = headRollVel = headX = headXVel = turnRoll = turnRollVel = mouseVelX = 0;
   sanity=100; calmT=0; creepyT=12;
   lampBroken=false; lampTaps=0; lampAutoT=0; blackoutT=0; lampArmed=false;
   ghostT=0; ghostMesh.visible=false;
@@ -3173,7 +3174,7 @@ function startGame(){
 
 function respawn(){
   player.x=cellX(1); player.z=cellZ(1); player.yaw=spawnYaw(); player.pitch=0;
-  viewYaw = player.yaw; viewPitch = 0; viewYawVel = viewPitchVel = headRoll = headRollVel = headX = headXVel = 0;
+  viewYaw = player.yaw; viewPitch = 0; viewYawVel = viewPitchVel = headRoll = headRollVel = headX = headXVel = turnRoll = turnRollVel = mouseVelX = 0;
   for(const F of figures){
     F.mesh.visible=false; F.st.active=false;
     F.st.encounters=Math.max(0,F.st.encounters-3);   // you broke it once — it calms a little
@@ -3804,6 +3805,7 @@ document.addEventListener('mousemove', e=>{
   player.pitch -= e.movementY * 0.0022;
   player.pitch = clamp(player.pitch, -1.25, 1.25);
   mouseVel += Math.abs(e.movementX) + Math.abs(e.movementY);
+  mouseVelX += e.movementX;   // signed — drives the turn-bank roll
   // head shake: rapid left-right reversals build heat — shaking the world back into focus
   if(sanity < 55){
     const dir = Math.sign(e.movementX);
@@ -4341,19 +4343,25 @@ function update(dt, t){
   const bobY = (state==='playing') ? Math.sin(bobPhase)*0.045 : 0;
   const chaos = (state==='playing' && effSanity<15) ? (15-effSanity)/15 : 0;   // 0→1 as sanity hits the floor
   const shake = scaring>0 ? scaring*0.25 : (glitch>0.5? glitch*0.05:0) + chaos*chaos*0.06;
-  // head inertia: spring toward the true view — lags behind a turn, overshoots
-  // slightly, and wobbles back into place (bobblehead). underdamped on purpose.
+  // head inertia: critically-damped springs — the view lags behind a turn and
+  // eases into place, never overshooting or rebounding past the target.
   const sdt = Math.min(dt, 0.05);
   const wrapPi = a => ((a + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI;
-  viewYawVel   += (180 * wrapPi(player.yaw - viewYaw)   - 13.5 * viewYawVel) * sdt;  // looser than pitch — yaw swings wide and wobbles back
-  viewPitchVel += (380 * (player.pitch - viewPitch)     - 23 * viewPitchVel) * sdt;
+  viewYawVel   += (256 * wrapPi(player.yaw - viewYaw)   - 32 * viewYawVel)   * sdt;
+  viewPitchVel += (256 * (player.pitch - viewPitch)     - 32 * viewPitchVel) * sdt;
   viewYaw   += viewYawVel   * sdt;
   viewPitch += viewPitchVel * sdt;
   viewYaw = wrapPi(viewYaw);
-  // strafe lean: head tilts and shifts into the strafe, springs back when you stop
+  // turn bank: the camera itself rolls while the mouse flicks — clockwise on a
+  // rightward move, counterclockwise on a leftward one — then levels off.
+  const mvX = mouseVelX; mouseVelX = 0;
+  const turnTarget = -clamp(mvX * 0.0008, -0.08, 0.08);
+  turnRollVel += (256 * (turnTarget - turnRoll) - 32 * turnRollVel) * sdt;
+  turnRoll += turnRollVel * sdt;
+  // strafe lean: head tilts and shifts into the strafe, easing back when you stop
   const strafeT = state==='playing' ? strafeX : 0;
-  headRollVel += (170 * (-strafeT * 0.05 - headRoll) - 15 * headRollVel) * sdt;
-  headXVel    += (170 * ( strafeT * 0.06 - headX)   - 15 * headXVel)    * sdt;
+  headRollVel += (170 * (-strafeT * 0.05 - headRoll) - 26 * headRollVel) * sdt;
+  headXVel    += (170 * ( strafeT * 0.06 - headX)   - 26 * headXVel)    * sdt;
   headRoll += headRollVel * sdt;
   headX    += headXVel    * sdt;
   const hx = headX * Math.cos(player.yaw), hz = -headX * Math.sin(player.yaw);
@@ -4373,7 +4381,7 @@ function update(dt, t){
   }
   if(!deathScene.active) camera.rotation.set(
     viewPitch, viewYaw,
-    Math.sin(t*0.55)*0.006 + headRoll + (glitch>0.5 ? (Math.random()-0.5)*0.02*glitch : 0)
+    Math.sin(t*0.55)*0.006 + headRoll + turnRoll + (glitch>0.5 ? (Math.random()-0.5)*0.02*glitch : 0)
       + (chaos>0 ? (Math.random()-0.5)*0.09*chaos*chaos : 0)
   );
 
