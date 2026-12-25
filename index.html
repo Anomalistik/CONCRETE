@@ -339,13 +339,17 @@ function resize(){
 addEventListener('resize', resize); resize();
 
 // ----------------------------- textures --------------------------
-function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2]){
-  const S = 128, c = document.createElement('canvas'); c.width=c.height=S;
+// px/py: texture resolution for the surface it covers (repeat stays 1,1, so
+// the pattern never tiles). k: feature-size scale — original tuning assumed
+// 128px per 32m (4px/m); k = pxPerM/4 keeps blotches the same size in metres
+// whatever resolution the surface gets.
+function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2], px=128, py=128, k=1){
+  const c = document.createElement('canvas'); c.width=px; c.height=py;
   const g = c.getContext('2d');
-  const img = g.createImageData(S,S);
+  const img = g.createImageData(px,py);
   let s = seed>>>0;
   const R = ()=>{ s = (s*1664525 + 1013904223)>>>0; return s/4294967296; };
-  for(let i=0;i<S*S;i++){
+  for(let i=0;i<px*py;i++){
     const v = base + (R()-0.5)*26 + (R()<0.06 ? -22 : 0);
     img.data[i*4]  = Math.max(16, Math.min(210, (v + tint[0])|0));
     img.data[i*4+1]= Math.max(16, Math.min(210, (v + tint[1])|0));
@@ -353,25 +357,29 @@ function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2]){
     img.data[i*4+3]=255;
   }
   g.putImageData(img,0,0);
-  // soft stains
-  for(let b=0;b<blotch;b++){
-    const x=R()*S, y=R()*S, r=8+R()*26;
+  const areaRatio = (px*py)/(128*128);
+  // soft stains — drawn as arcs, not full-canvas fills, so many are cheap
+  const nBlotch = Math.min(64, Math.max(blotch, Math.round(blotch*areaRatio/4)));
+  for(let b=0;b<nBlotch;b++){
+    const x=R()*px, y=R()*py, r=(8+R()*26)*k;
     const gr = g.createRadialGradient(x,y,1,x,y,r);
     gr.addColorStop(0, dark ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.28)');
     gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(0,0,S,S);
+    g.fillStyle = gr; g.beginPath(); g.arc(x,y,r,0,7); g.fill();
   }
   // cracks
-  g.strokeStyle = 'rgba(10,10,12,0.55)'; g.lineWidth = 1;
-  for(let k=0;k<5;k++){
-    let x=R()*S, y=R()*S;
+  g.strokeStyle = 'rgba(10,10,12,0.55)'; g.lineWidth = Math.max(1, k);
+  const nCracks = Math.min(40, Math.max(5, Math.round(5*areaRatio/4)));
+  for(let kk=0;kk<nCracks;kk++){
+    let x=R()*px, y=R()*py;
     g.beginPath(); g.moveTo(x,y);
-    for(let st=0; st<14; st++){ x += (R()-0.5)*16; y += R()*10+2; g.lineTo(x,y); }
+    for(let st=0; st<14; st++){ x += (R()-0.5)*16*k; y += (R()*10+2)*k; g.lineTo(x,y); }
     g.stroke();
   }
   // dried blood — stains, spatter, running streaks
-  for(let b=0;b<blood;b++){
-    const x=R()*S, y=R()*S, r=7+R()*18;
+  const nBlood = Math.min(40, Math.max(blood, Math.round(blood*areaRatio/4)));
+  for(let b=0;b<nBlood;b++){
+    const x=R()*px, y=R()*py, r=(7+R()*18)*k;
     const gr = g.createRadialGradient(x,y,1,x,y,r);
     gr.addColorStop(0, `rgba(78,10,12,${0.30+R()*0.35})`);
     gr.addColorStop(0.65, 'rgba(48,6,8,0.22)');
@@ -380,25 +388,36 @@ function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2]){
     for(let d=0;d<12;d++){
       const a=R()*6.283, rr=r*(0.5+R()*1.7);
       g.fillStyle = `rgba(58,8,10,${0.2+R()*0.45})`;
-      g.beginPath(); g.arc(x+Math.cos(a)*rr, y+Math.sin(a)*rr, 0.8+R()*1.9, 0, 7); g.fill();
+      g.beginPath(); g.arc(x+Math.cos(a)*rr, y+Math.sin(a)*rr, (0.8+R()*1.9)*k, 0, 7); g.fill();
     }
   }
   if(blood>0){
-    for(let b=0;b<2;b++){
-      let x=R()*S, y=R()*S*0.45;
-      g.strokeStyle = 'rgba(56,7,9,0.45)'; g.lineWidth = 1+R()*1.4;
+    const nStreak = Math.min(12, Math.max(2, Math.round(2*areaRatio/4)));
+    for(let b=0;b<nStreak;b++){
+      let x=R()*px, y=R()*py*0.45;
+      g.strokeStyle = 'rgba(56,7,9,0.45)'; g.lineWidth = Math.max(1, (1+R()*1.4)*k);
       g.beginPath(); g.moveTo(x,y);
-      for(let st=0; st<11; st++){ x += (R()-0.5)*2.4; y += 4+R()*7; g.lineTo(x,y); }
+      for(let st=0; st<11; st++){ x += (R()-0.5)*2.4*k; y += (4+R()*7)*k; g.lineTo(x,y); }
       g.stroke();
       g.fillStyle = 'rgba(70,9,11,0.5)';
-      g.beginPath(); g.arc(x, y, 1.4+R()*1.6, 0, 7); g.fill();
+      g.beginPath(); g.arc(x, y, (1.4+R()*1.6)*k, 0, 7); g.fill();
     }
   }
   const t = new THREE.CanvasTexture(c);
   t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
   t.generateMipmaps = false;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   return t;
+}
+// one unique texture sized for one real surface (wM × hM metres) — never tiles
+function concreteFor(spec, wM, hM){
+  const px = clamp(Math.round(wM*12), 128, 1024);
+  const py = clamp(Math.round(hM*12), 128, 1024);
+  const seed = (Math.random()*1e9)>>>0;
+  const base = clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
+  const blotch = Math.max(2, spec.blotch + ((rand(-3,4))|0));
+  const blood = Math.max(0, Math.round(spec.blood * rand(0.35, 1.6)));   // some surfaces cleaner, some a massacre
+  return makeConcrete(seed, base, blotch, true, blood, spec.tint, px, py, px/(4*wM));
 }
 // v3.6 — let, not const: every floor is retinted with fresh seed/tone so no two descents look alike
 let texFloor  = makeConcrete(1337, 108, 6,  true, 0);
@@ -542,34 +561,21 @@ function beamLines(){
 // v3.24 — the base tone, blotch, tint and blood now come from the level theme,
 // so each depth is its own material, not just a re-roll of the same grey.
 function retintWorldTextures(){
-  const vary = (spec)=>{
-    const seed = (Math.random()*1e9)>>>0;
-    const base = clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
-    const blotch = Math.max(2, spec.blotch + ((rand(-3,4))|0));
-    const nt = makeConcrete(seed, base, blotch, true, spec.blood, spec.tint);
-    nt.repeat.set(spec.rep, spec.rep);
-    return nt;
-  };
-  const nf = vary(THEME.floor), nw = vary(THEME.wall), nc = vary(THEME.ceil);
+  // floor & ceiling are single planes — one unique texture each, sized for the
+  // whole slab, repeat 1,1 (walls get their own via freshWallMat/wallMatFor)
+  const nf = concreteFor(THEME.floor, GW*C, GH*C);
+  const nc = concreteFor(THEME.ceil, GW*C, GH*C);
   const drop = m => { if(m && m.map && m.map.dispose) m.map.dispose(); };
-  drop(matFloor); drop(matWall); drop(matCeil);
-  texFloor = nf; texWall = nw; texCeil = nc;
-  matFloor.map = nf; matWall.map = nw; matCeil.map = nc;
-  matFloor.needsUpdate = true; matWall.needsUpdate = true; matCeil.needsUpdate = true;
+  drop(matFloor); drop(matCeil);
+  texFloor = nf; texCeil = nc;
+  matFloor.map = nf; matCeil.map = nc;
+  matFloor.needsUpdate = true; matCeil.needsUpdate = true;
 }
-// v3.24+ — every wall surface gets a fresh concrete texture (own seed, tone
-// jitter, staining, and — on blooded themes — its own blood load), so no two
-// runs, beams, monoliths, or structures ever repeat a pattern. Density-scaled
-// repeat keeps the detail human-sized on long runs instead of stretching one
-// texture 2x over 64m.
+// v3.24+ — every wall surface gets a fresh concrete texture sized for that
+// surface (own seed, tone jitter, staining, and — on blooded themes — its own
+// blood load), spanning the face once at repeat 1,1 so nothing ever tiles.
 function freshWallMat(sx, sy, sz){
-  const spec = THEME.wall;
-  const seed = (Math.random()*1e9)>>>0;
-  const base = clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
-  const blotch = Math.max(2, spec.blotch + ((rand(-3,4))|0));
-  const blood = Math.max(0, Math.round(spec.blood * rand(0.35, 1.6)));   // some runs cleaner, some a massacre
-  const t = makeConcrete(seed, base, blotch, true, blood, spec.tint);
-  t.repeat.set(clamp(Math.round(Math.max(sx, sz)/4), 1, 16), clamp(Math.round(sy/4), 1, 4));
+  const t = concreteFor(THEME.wall, Math.max(sx, sz), sy);
   const m = mat(t);
   m.userData.owned = true;   // dispose with the worldGroup on rebuild
   return m;
