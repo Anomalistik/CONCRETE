@@ -403,6 +403,23 @@ function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2], px=128, p
       g.beginPath(); g.arc(x, y, (1.4+R()*1.6)*k, 0, 7); g.fill();
     }
   }
+  // feather the outer border toward the base tone — adjacent faces meet
+  // neutrally instead of showing a hard texture edge at every box boundary
+  {
+    const W = 6, d = g.getImageData(0,0,px,py), dd = d.data;
+    const br = Math.max(16, Math.min(210, (base+tint[0])|0)),
+          bg = Math.max(16, Math.min(210, (base+tint[1])|0)),
+          bb = Math.max(16, Math.min(210, (base+tint[2])|0));
+    for(let y=0;y<py;y++) for(let x=0;x<px;x++){
+      const dist = Math.min(x, y, px-1-x, py-1-y);
+      if(dist >= W) continue;
+      const a = (1 - dist/W) * 0.9, i = (y*px+x)*4;
+      dd[i]   = dd[i]   + (br - dd[i])   * a;
+      dd[i+1] = dd[i+1] + (bg - dd[i+1]) * a;
+      dd[i+2] = dd[i+2] + (bb - dd[i+2]) * a;
+    }
+    g.putImageData(d, 0, 0);
+  }
   const t = new THREE.CanvasTexture(c);
   t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
   t.generateMipmaps = false;
@@ -638,6 +655,10 @@ const FLASH_BASE = 55;   // v3.6 — one source of truth: update() recomputes in
 const flash = new THREE.SpotLight(0xffe9c4, FLASH_BASE, 50, 0.90, 0.42, 1.6);   // v3.5 — wider reach; v3.6 — wider cone: the pool of light is broad now
 flash.userData.on = true;
 scene.add(flash); scene.add(flash.target);
+// dim bounce fill at the camera — faces turned away from the flashlight still
+// read as concrete instead of falling off a hard black cliff at every corner
+const fill = new THREE.PointLight(0xffe9c4, 2.5, 7, 2);
+scene.add(fill);
 
 // red emergency beacons
 const beacons = [];
@@ -4099,6 +4120,7 @@ function update(dt, t){
 
   // flashlight
   const fp = camera.position;
+  fill.position.copy(fp);
   flash.position.copy(fp);
   const fwd = camForward();
   flash.target.position.copy(fp).addScaledVector(fwd, 6);
