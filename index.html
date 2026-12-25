@@ -803,25 +803,35 @@ function buildWorld(){
   // v3.24 — standing water (THE DROWNED): brighter sheets pooled in most rooms,
   // with algae patches creeping across the concrete. You should feel the damp.
   if(THEME.water){
-    const waterMat = new THREE.MeshBasicMaterial({color:0x2a7a8a, transparent:true, opacity:0.65, depthWrite:false});
+    // layered floor dressing: algae under water, water above the concrete.
+    // polygonOffset + renderOrder keep the transparent sheets from z-fighting
+    // in the low-res depth buffer at glancing angles.
+    const waterMat = new THREE.MeshBasicMaterial({color:0x2a7a8a, transparent:true, opacity:0.65, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
     ps1ify(waterMat);
-    const algaeMat = new THREE.MeshBasicMaterial({color:0x2a5a2a, transparent:true, opacity:0.5, depthWrite:false});
+    const algaeMat = new THREE.MeshBasicMaterial({color:0x2a5a2a, transparent:true, opacity:0.5, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1});
     ps1ify(algaeMat);
     const cells = floorCells();
+    const used = new Set();   // one water sheet per cell — sheets never overlap each other
     const n = 7 + ((Math.random()*5)|0);
-    for(let i=0;i<n && cells.length;i++){
+    for(let i=0, placed=0; placed<n && cells.length; i++){
+      if(i > n*6) break;
       const [wx,wz] = cells[(Math.random()*cells.length)|0];
+      if(used.has(wx+','+wz)) continue;
+      used.add(wx+','+wz);
       const w = new THREE.Mesh(new THREE.PlaneGeometry(C*0.97, C*0.97), waterMat);
       w.rotation.x = -Math.PI/2;
-      w.position.set(cellX(wx) + rand(-1,1), 0.02, cellZ(wz) + rand(-1,1));
+      w.renderOrder = 2;
+      w.position.set(cellX(wx) + rand(-1,1), 0.04, cellZ(wz) + rand(-1,1));
       worldGroup.add(w);
+      placed++;
     }
     const m = 5 + ((Math.random()*4)|0);
     for(let i=0;i<m && cells.length;i++){
       const [ax,az] = cells[(Math.random()*cells.length)|0];
       const a = new THREE.Mesh(new THREE.PlaneGeometry(rand(1.5,3.5), rand(1.5,3.5)), algaeMat);
       a.rotation.x = -Math.PI/2;
-      a.position.set(cellX(ax) + rand(-1.5,1.5), 0.015, cellZ(az) + rand(-1.5,1.5));
+      a.renderOrder = 1;
+      a.position.set(cellX(ax) + rand(-1.5,1.5), 0.02, cellZ(az) + rand(-1.5,1.5));
       worldGroup.add(a);
     }
   }
