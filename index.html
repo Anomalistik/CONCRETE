@@ -3769,7 +3769,8 @@ addEventListener('keydown', e=>{
     updateHUD();
   }
   // v3.7 — debug: force any sanity event, including each hallucination (see DEBUG panel)
-  if(state==='playing'){
+  // debug-mode only (O) — these must never fire during a normal run
+  if(state==='playing' && debugMode){
     if(k==='h') evHallu('slam');
     else if(k==='j') evHallu('ghost');
     else if(k==='k') evHallu('corpse');
