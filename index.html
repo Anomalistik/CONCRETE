@@ -579,31 +579,46 @@ function beamLines(){
 // v3.24 — the base tone, blotch, tint and blood now come from the level theme,
 // so each depth is its own material, not just a re-roll of the same grey.
 let wallBase = 120;   // one wall tone per level — per-surface base jitter made runs seam visibly
+// One continuous "painted-on" wall texture for the whole level: every wall
+// box samples it by world position (see wallUVs), so patterns flow across
+// box boundaries with no borders, seams, or tiling. 16px per metre.
+function makeWallTexture(){
+  const px = GW*C*16, py = Math.max(64, Math.round(WH*16));
+  return makeConcrete((Math.random()*1e9)>>>0, wallBase, THEME.wall.blotch, true,
+    Math.max(0, Math.round(THEME.wall.blood * rand(0.5, 1.5))), THEME.wall.tint, px, py, 4);
+}
+// Rewrite a BoxGeometry's UVs to world coordinates. Face order in three.js:
+// +x, -x, +y, -y, +z, -z (4 verts each). Side faces map world X/Z, top and
+// bottom map plan view; v runs 0..1 over wall height.
+function wallUVs(geo, cx, cy, cz, sx, sy, sz){
+  const pos = geo.attributes.position, uv = geo.attributes.uv, W = GW*C, H = WH;
+  for(let i=0;i<pos.count;i++){
+    const fx = cx + pos.getX(i), fy = cy + pos.getY(i), fz = cz + pos.getZ(i);
+    const face = Math.floor(i/4);
+    let u, v;
+    if(face===0 || face===1){ u = fz/W; v = fy/H; }
+    else if(face===2 || face===3){ u = fx/W; v = fz/W; }
+    else { u = fx/W; v = fy/H; }
+    uv.setXY(i, u, v);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
 function retintWorldTextures(){
   wallBase = clamp(THEME.wall.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
   // floor & ceiling are single planes — one unique texture each, sized for the
-  // whole slab, repeat 1,1 (walls get their own via freshWallMat/wallMatFor)
+  // whole slab, repeat 1,1. Walls share one world-mapped texture (wallUVs).
   const nf = concreteFor(THEME.floor, GW*C, GH*C);
   const nc = concreteFor(THEME.ceil, GW*C, GH*C);
+  const nw = makeWallTexture();
   const drop = m => { if(m && m.map && m.map.dispose) m.map.dispose(); };
-  drop(matFloor); drop(matCeil);
-  texFloor = nf; texCeil = nc;
-  matFloor.map = nf; matCeil.map = nc;
-  matFloor.needsUpdate = true; matCeil.needsUpdate = true;
+  drop(matFloor); drop(matCeil); drop(matWall);
+  texFloor = nf; texCeil = nc; texWall = nw;
+  matFloor.map = nf; matCeil.map = nc; matWall.map = nw;
+  matFloor.needsUpdate = true; matCeil.needsUpdate = true; matWall.needsUpdate = true;
 }
-// v3.24+ — every wall surface gets a fresh concrete texture sized for that
-// surface (own seed, staining, and — on blooded themes — its own blood load),
-// all on one shared level tone (wallBase) so runs blend seamlessly. Faces
-// span the texture once at repeat 1,1 so nothing ever tiles.
-function freshWallMat(sx, sy, sz){
-  const t = concreteFor(THEME.wall, Math.max(sx, sz), sy, wallBase);   // shared tone, own stains/blood
-  const m = mat(t);
-  m.userData.owned = true;   // dispose with the worldGroup on rebuild
-  return m;
-}
-function wallMatFor(sx, sy, sz){
-  return freshWallMat(sx, sy, sz);
-}
+// Walls use the shared world-mapped texture (makeWallTexture + wallUVs) —
+// per-surface textures seamed at every box boundary no matter how feathered.
 
 // rare blood — 0–2 small splats on random wall faces, unlit so they read faint in the dark
 function placeBloodDecals(){
@@ -774,13 +789,13 @@ function buildWorld(){
   // beams — rhythm and mass come from the theme (depth 1 is the original grid)
   const lines = beamLines(), B = THEME.beams;
   for(const z of lines.z){
-    const b = new THREE.Mesh(new THREE.BoxGeometry(fw, B.h, B.d), wallMatFor(fw, B.h, B.d));
+    const b = new THREE.Mesh(wallUVs(new THREE.BoxGeometry(fw, B.h, B.d), fw/2, WH - B.h/2, cellZ(z), fw, B.h, B.d), matWall);
     b.geometry.userData.owned = true;
     b.position.set(fw/2, WH - B.h/2, cellZ(z));
     worldGroup.add(b);
   }
   for(const x of lines.x){
-    const b = new THREE.Mesh(new THREE.BoxGeometry(B.d, B.h, fh), wallMatFor(B.d, B.h, fh));
+    const b = new THREE.Mesh(wallUVs(new THREE.BoxGeometry(B.d, B.h, fh), cellX(x), WH - B.h/2, fh/2, B.d, B.h, fh), matWall);
     b.geometry.userData.owned = true;
     b.position.set(cellX(x), WH - B.h/2, fh/2);
     worldGroup.add(b);
@@ -827,7 +842,7 @@ function buildWorld(){
   // walls: run-length merge per column
   const s = C*0.999;
   const addBox = (cx,cy,cz, sx,sy,sz)=>{
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), wallMatFor(sx,sy,sz));
+    const m = new THREE.Mesh(wallUVs(new THREE.BoxGeometry(sx,sy,sz), cx, cy, cz, sx, sy, sz), matWall);
     m.geometry.userData.owned = true;
     m.position.set(cx,cy,cz); worldGroup.add(m); return m;
   };
@@ -1068,7 +1083,8 @@ function setupAmbientLights(){
 // so they never block a path — they just make every descent feel rebuilt.
 let structs = [];
 function structBox(g, w,h,d, ox,oy,oz, ry=0, rz=0){
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), wallMatFor(w,h,d));
+  // world-mapped texture; group rotation is ignored for UV placement (props are small)
+  const m = new THREE.Mesh(wallUVs(new THREE.BoxGeometry(w,h,d), g.position.x + ox, oy, g.position.z + oz, w, h, d), matWall);
   m.geometry.userData.owned = true;
   m.position.set(ox,oy,oz); m.rotation.y=ry; m.rotation.z=rz;
   g.add(m); return m;
