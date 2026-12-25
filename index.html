@@ -338,7 +338,7 @@ function resize(){
 addEventListener('resize', resize); resize();
 
 // ----------------------------- textures --------------------------
-function makeConcrete(seed, base, blotch, dark, blood=0){
+function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2]){
   const S = 128, c = document.createElement('canvas'); c.width=c.height=S;
   const g = c.getContext('2d');
   const img = g.createImageData(S,S);
@@ -346,8 +346,10 @@ function makeConcrete(seed, base, blotch, dark, blood=0){
   const R = ()=>{ s = (s*1664525 + 1013904223)>>>0; return s/4294967296; };
   for(let i=0;i<S*S;i++){
     const v = base + (R()-0.5)*26 + (R()<0.06 ? -22 : 0);
-    const val = Math.max(20, Math.min(200, v|0));
-    img.data[i*4]=val; img.data[i*4+1]=val; img.data[i*4+2]=val+2; img.data[i*4+3]=255;
+    img.data[i*4]  = Math.max(16, Math.min(210, (v + tint[0])|0));
+    img.data[i*4+1]= Math.max(16, Math.min(210, (v + tint[1])|0));
+    img.data[i*4+2]= Math.max(16, Math.min(210, (v + tint[2])|0));
+    img.data[i*4+3]=255;
   }
   g.putImageData(img,0,0);
   // soft stains
@@ -445,18 +447,109 @@ const matWall  = mat(texWall);
 const matCeil  = mat(texCeil);
 const matDoor  = mat(texDoor);
 
+// ----------------------------- level themes (v3.24) -----------------------------
+// every depth is a different place, not the same concrete with a new seed:
+// its own palette, fog, lamp colour, texture tint, beam rhythm and accent
+// architecture. themes cycle every six levels; each repeat is darker and
+// closer, so depth 7 is the brutalist again — but not the one you started in.
+const THEMES = [
+  { name:'THE BRUTALIST',              // depth 1 — the original (kept exact)
+    fog:0x0b0b11, fogNear:4.5, fogFar:40,
+    hemiSky:0x343a4c, hemiGround:0x0d0d10, hemiI:0.95, amb:0x272b38, ambI:0.62,
+    flash:0xffe9c4, guide:0xffe0b0, guideGlow:0xbfa87e, ambLamp:0xffd9a6, ambGlow:0xa68d66,
+    floor:{base:108, blotch:6, rep:3, tint:[0,0,2], blood:0},
+    wall: {base:120, blotch:8, rep:2, tint:[0,0,2], blood:0},
+    ceil: {base:74,  blotch:10, rep:4, tint:[0,0,2], blood:0},
+    doorTint:0xffffff, doorLight:0xb9d2ff,
+    beams:{zStart:1.5, zStep:3, xStart:1.5, xStep:4, h:0.6, d:0.9},
+    water:false, accent:'ribs' },
+  { name:'THE DROWNED',                // depth 2 — blue-green, standing water
+    fog:0x06121a, fogNear:3.5, fogFar:34,
+    hemiSky:0x1e3a44, hemiGround:0x060c0e, hemiI:0.85, amb:0x14303a, ambI:0.55,
+    flash:0xd8eef2, guide:0x9fd8ff, guideGlow:0x6fa8c8, ambLamp:0x7fc4d8, ambGlow:0x4a7a8a,
+    floor:{base:92,  blotch:9, rep:3, tint:[-14,-2,16], blood:0},
+    wall: {base:104, blotch:11, rep:2, tint:[-16,-2,14], blood:0},
+    ceil: {base:64,  blotch:12, rep:4, tint:[-12,-2,12], blood:0},
+    doorTint:0x9fb8c4, doorLight:0x7fd8ff,
+    beams:{zStart:2.5, zStep:4, xStart:2.5, xStep:5, h:0.45, d:0.7},
+    water:true, accent:'pipes' },
+  { name:'THE FURNACE',                // depth 3 — rust, heat, catwalks
+    fog:0x140a05, fogNear:4.0, fogFar:36,
+    hemiSky:0x4a2c18, hemiGround:0x120806, hemiI:1.0, amb:0x38200f, ambI:0.6,
+    flash:0xffd9a0, guide:0xff9a3c, guideGlow:0xc87a3a, ambLamp:0xffa050, ambGlow:0xa86a34,
+    floor:{base:100, blotch:10, rep:3, tint:[18,-4,-10], blood:0},
+    wall: {base:112, blotch:13, rep:2, tint:[20,-5,-12], blood:0},
+    ceil: {base:68,  blotch:12, rep:4, tint:[16,-4,-10], blood:0},
+    doorTint:0xc49058, doorLight:0xffa050,
+    beams:{zStart:1.5, zStep:3, xStart:1.5, xStep:3, h:0.8, d:1.2},
+    water:false, accent:'crates' },
+  { name:'THE CHAPEL',                 // depth 4 — pale, sickly, bone-white
+    fog:0x101208, fogNear:4.0, fogFar:38,
+    hemiSky:0x4a5238, hemiGround:0x101208, hemiI:0.9, amb:0x333c26, ambI:0.58,
+    flash:0xeef0d0, guide:0xd8f0b0, guideGlow:0xa8c080, ambLamp:0xc8e090, ambGlow:0x8aa06a,
+    floor:{base:118, blotch:5, rep:3, tint:[8,10,-6], blood:0},
+    wall: {base:132, blotch:6, rep:2, tint:[10,12,-8], blood:0},
+    ceil: {base:86,  blotch:8, rep:4, tint:[8,10,-6], blood:0},
+    doorTint:0xd8d0a8, doorLight:0xd8f0b0,
+    beams:{zStart:1.5, zStep:4, xStart:1.5, xStep:4, h:0.5, d:0.6},
+    water:false, accent:'bone' },
+  { name:'THE EMBER',                  // depth 5 — scorched black, glowing cracks
+    fog:0x120604, fogNear:3.0, fogFar:30,
+    hemiSky:0x3a1408, hemiGround:0x0a0402, hemiI:0.8, amb:0x2a0f06, ambI:0.5,
+    flash:0xffc8a0, guide:0xff5a2a, guideGlow:0xc84a20, ambLamp:0xff7a3a, ambGlow:0xa84a20,
+    floor:{base:56,  blotch:14, rep:3, tint:[12,-6,-10], blood:0},
+    wall: {base:64,  blotch:16, rep:2, tint:[14,-6,-12], blood:0},
+    ceil: {base:44,  blotch:14, rep:4, tint:[10,-5,-10], blood:0},
+    doorTint:0x8a4a30, doorLight:0xff7a3a,
+    beams:{zStart:2.5, zStep:3, xStart:2.5, xStep:4, h:0.7, d:1.0},
+    water:false, accent:'ember' },
+  { name:'THE MEAT',                   // depth 6 — wet red, blood in the walls
+    fog:0x120404, fogNear:3.0, fogFar:32,
+    hemiSky:0x3c1410, hemiGround:0x0d0302, hemiI:0.85, amb:0x2e0d08, ambI:0.52,
+    flash:0xffd0b8, guide:0xff4a4a, guideGlow:0xc85a4a, ambLamp:0xff6a5a, ambGlow:0xa84a3a,
+    floor:{base:78,  blotch:12, rep:3, tint:[16,-6,-8], blood:7},
+    wall: {base:88,  blotch:14, rep:2, tint:[18,-8,-10], blood:9},
+    ceil: {base:56,  blotch:13, rep:4, tint:[14,-6,-8], blood:6},
+    doorTint:0x9a4038, doorLight:0xff6a5a,
+    beams:{zStart:1.5, zStep:3, xStart:1.5, xStep:4, h:0.6, d:0.9},
+    water:false, accent:'drip' },
+];
+let THEME = THEMES[0];
+function themeCycle(){ return Math.floor((level - 1) / THEMES.length); }   // 0,1,2… — repeat darkening
+function applyTheme(){
+  const idx = (level - 1) % THEMES.length;
+  THEME = THEMES[idx];
+  const dark = Math.max(0.6, 1 - 0.12 * themeCycle());
+  scene.fog = new THREE.Fog(THEME.fog, THEME.fogNear, Math.max(18, THEME.fogFar - 2 * themeCycle()));
+  scene.background = new THREE.Color(THEME.fog);
+  hemi.color.set(THEME.hemiSky); hemi.groundColor.set(THEME.hemiGround);
+  hemiBaseI = THEME.hemiI * dark; ambBaseI = THEME.ambI * dark;
+  amb.color.set(THEME.amb);
+  applyLightScale();
+  flash.color.set(THEME.flash);
+  matDoor.color.set(THEME.doorTint);
+}
+function beamLines(){
+  // the cell lines beams run along for the current theme (fixturePos must clear them)
+  const z = [], x = [], b = THEME.beams;
+  for(let z0 = b.zStart; z0 < GH; z0 += b.zStep) z.push(Math.floor(z0));
+  for(let x0 = b.xStart; x0 < GW; x0 += b.xStep) x.push(Math.floor(x0));
+  return { z, x };
+}
+
 // v3.6 — per-floor concrete: fresh seed + a shifted base tone + varied staining every descent.
-// the materials are const, but .map is not — so we swap the texture and let go of the old one.
+// v3.24 — the base tone, blotch, tint and blood now come from the level theme,
+// so each depth is its own material, not just a re-roll of the same grey.
 function retintWorldTextures(){
-  const vary = (baseV, blotchV, repV)=>{
+  const vary = (spec)=>{
     const seed = (Math.random()*1e9)>>>0;
-    const base = clamp(baseV + rand(-16,16), 46, 158)|0;
-    const blotch = Math.max(2, blotchV + ((rand(-3,4))|0));
-    const nt = makeConcrete(seed, base, blotch, true, 0);
-    nt.repeat.set(repV, repV);
+    const base = clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
+    const blotch = Math.max(2, spec.blotch + ((rand(-3,4))|0));
+    const nt = makeConcrete(seed, base, blotch, true, spec.blood, spec.tint);
+    nt.repeat.set(spec.rep, spec.rep);
     return nt;
   };
-  const nf = vary(108, 6, 3), nw = vary(120, 8, 2), nc = vary(74, 10, 4);
+  const nf = vary(THEME.floor), nw = vary(THEME.wall), nc = vary(THEME.ceil);
   const drop = m => { if(m && m.map && m.map.dispose) m.map.dispose(); };
   drop(matFloor); drop(matWall); drop(matCeil);
   texFloor = nf; texWall = nw; texCeil = nc;
@@ -501,13 +594,13 @@ function placeBloodDecals(){
 let worldGroup = null;
 
 // ----------------------------- lights ----------------------------
-const HEMI_BASE = 0.95, AMB_BASE = 0.62;
+let hemiBaseI = 0.95, ambBaseI = 0.62;      // v3.24 — theme-driven (was const HEMI_BASE/AMB_BASE)
 let lightScale = 1;                        // v3.3 debug panel — ambient level multiplier
-const hemi = new THREE.HemisphereLight(0x343a4c, 0x0d0d10, HEMI_BASE);
+const hemi = new THREE.HemisphereLight(0x343a4c, 0x0d0d10, hemiBaseI);
 scene.add(hemi);
-const amb = new THREE.AmbientLight(0x272b38, AMB_BASE);
+const amb = new THREE.AmbientLight(0x272b38, ambBaseI);
 scene.add(amb);
-function applyLightScale(){ hemi.intensity = HEMI_BASE*lightScale; amb.intensity = AMB_BASE*lightScale; }
+function applyLightScale(){ hemi.intensity = hemiBaseI*lightScale; amb.intensity = ambBaseI*lightScale; }
 let flashScale = 1;                        // v3.3 debug panel — lamp power multiplier
 
 const FLASH_BASE = 55;   // v3.6 — one source of truth: update() recomputes intensity every frame, so the ctor value was dead code before
@@ -604,6 +697,7 @@ const cellX = x => (x+0.5)*C, cellZ = z => (z+0.5)*C;
 function buildWorld(){
   if(worldGroup){ scene.remove(worldGroup); worldGroup=null; }
   worldGroup = new THREE.Group(); scene.add(worldGroup);
+  applyTheme();                                // v3.24 — fog, lights, flash, door for this depth
   retintWorldTextures();                       // v3.6 — fresh concrete for this descent
   // floor & ceiling
   const fw = GW*C, fh = GH*C;
@@ -613,17 +707,46 @@ function buildWorld(){
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(fw,fh), matCeil);
   ceil.rotation.x = Math.PI/2; ceil.position.set(fw/2,WH,fh/2);
   worldGroup.add(ceil);
-  // brutalist beams
+  // beams — rhythm and mass come from the theme (depth 1 is the original grid)
   const beamMat = mat(texWall);
-  for(let z=1.5; z<GH; z+=3){
-    const b = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.6, 0.9), beamMat);
-    b.position.set(fw/2, WH-0.3, cellZ(Math.floor(z)));
+  const lines = beamLines(), B = THEME.beams;
+  for(const z of lines.z){
+    const b = new THREE.Mesh(new THREE.BoxGeometry(fw, B.h, B.d), beamMat);
+    b.position.set(fw/2, WH - B.h/2, cellZ(z));
     worldGroup.add(b);
   }
-  for(let x=1.5; x<GW; x+=4){
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.6, fh), beamMat);
-    b.position.set(cellX(Math.floor(x)), WH-0.3, fh/2);
+  for(const x of lines.x){
+    const b = new THREE.Mesh(new THREE.BoxGeometry(B.d, B.h, fh), beamMat);
+    b.position.set(cellX(x), WH - B.h/2, fh/2);
     worldGroup.add(b);
+  }
+  // v3.24 — standing water (THE DROWNED): dark sheets pooled in random rooms
+  if(THEME.water){
+    const waterMat = new THREE.MeshBasicMaterial({color:0x14303a, transparent:true, opacity:0.55, depthWrite:false});
+    ps1ify(waterMat);
+    const cells = floorCells();
+    const n = 4 + ((Math.random()*4)|0);
+    for(let i=0;i<n && cells.length;i++){
+      const [wx,wz] = cells[(Math.random()*cells.length)|0];
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(C*0.94, C*0.94), waterMat);
+      w.rotation.x = -Math.PI/2;
+      w.position.set(cellX(wx) + rand(-1,1), 0.02, cellZ(wz) + rand(-1,1));
+      worldGroup.add(w);
+    }
+  }
+  // v3.24 — ember seams (THE EMBER): thin glowing cracks running across the floor
+  if(THEME.accent === 'ember'){
+    const emberMat = new THREE.MeshBasicMaterial({color:0xff5a1a});
+    ps1ify(emberMat);
+    const cells = floorCells();
+    const n = 3 + ((Math.random()*3)|0);
+    for(let i=0;i<n && cells.length;i++){
+      const [ex,ez] = cells[(Math.random()*cells.length)|0];
+      const e = new THREE.Mesh(new THREE.BoxGeometry(rand(2.5,4.5), 0.04, 0.14), emberMat);
+      e.position.set(cellX(ex), 0.03, cellZ(ez));
+      e.rotation.y = rand(0, Math.PI);
+      worldGroup.add(e);
+    }
   }
   // walls: run-length merge per column
   const s = C*0.999;
@@ -689,7 +812,7 @@ function setupExit(){
   if(horizontal==='z'){ doorGroup.position.set(px,0,pz + (found[1]>best[1] ? 0.9 : -0.9)); }
   else { doorGroup.position.set(px + (found[0]>best[0] ? 0.9 : -0.9), 0, pz); doorGroup.rotation.y = Math.PI/2; }
   worldGroup.add(doorGroup);
-  doorLight = new THREE.PointLight(0xb9d2ff, 0, 22, 1.6);      // cold light that bleeds out once the door opens
+  doorLight = new THREE.PointLight(THEME.doorLight, 0, 22, 1.6);   // v3.24 — theme-tinted light that bleeds out once the door opens
   doorLight.position.set(px, 2.3, pz);
   worldGroup.add(doorLight);
   addBeacon(px + d[0]*1.5, pz + d[1]*1.5);
@@ -744,15 +867,16 @@ const glowMat = new THREE.MeshBasicMaterial({color:0xbfa87e}); ps1ify(glowMat); 
 const fixGeo = new THREE.BoxGeometry(0.55, 0.09, 0.2);
 const glowGeo = new THREE.PlaneGeometry(0.46, 0.13);
 // v3.18 — fixtures hang from the ceiling, not inside the beams. Beams run
-// along cellZ(1, 4, 7, 10) and cellX(1, 5, 9) (see buildWorld); a fixture at
-// a cell centre on one of those lines is swallowed by the beam box, so nudge
-// it 1.3m clear of any beam line. Stays well inside its 8m cell.
+// along theme beam lines (see buildWorld); a fixture at a cell centre on one
+// of those lines is swallowed by the beam box, so nudge it 1.3m clear of any
+// beam line. Stays well inside its 8m cell.
 function fixturePos(px, pz){
-  for(const bz of [1, 4, 7, 10]){
+  const lines = beamLines();
+  for(const bz of lines.z){
     const line = cellZ(bz);
     if(Math.abs(pz - line) < 1.1) pz = line + (pz <= line ? -1.3 : 1.3);
   }
-  for(const bx of [1, 5, 9]){
+  for(const bx of lines.x){
     const line = cellX(bx);
     if(Math.abs(px - line) < 1.1) px = line + (px <= line ? -1.3 : 1.3);
   }
@@ -796,6 +920,7 @@ function setupCeilingLights(){
   }
   for(const c of chosen){
     const [px, pz] = fixturePos(cellX(c.x), cellZ(c.z));   // v3.18 — off the beam lines
+    glowMat.color.set(THEME.guideGlow);   // v3.24 — bulb face takes the theme's tone
     const fix = new THREE.Mesh(fixGeo, fixMat);
     fix.position.set(px, WH-0.05, pz);
     worldGroup.add(fix);
@@ -803,7 +928,7 @@ function setupCeilingLights(){
     glow.rotation.x = Math.PI/2;
     glow.position.set(px, WH-0.10, pz);
     worldGroup.add(glow);
-    const light = new THREE.PointLight(0xffe0b0, 18, 26, 1.3);   // v3.18 — warm bulb tone; v3.17 — ~2.3 effective at the floor: a shard guide you can actually read by
+    const light = new THREE.PointLight(THEME.guide, 18, 26, 1.3);   // v3.24 — theme tone; v3.17 — ~2.3 effective at the floor: a shard guide you can actually read by
     light.position.set(px, WH-0.4, pz);
     worldGroup.add(light);
     ceilLights.push({light, base:18, phase:Math.random()*Math.PI*2, dipT:0});
@@ -845,6 +970,7 @@ function setupAmbientLights(){
   }
   for(const [x,z] of chosen){
     const [px, pz] = fixturePos(cellX(x), cellZ(z));   // v3.18 — off the beam lines
+    dimGlowMat.color.set(THEME.ambGlow);   // v3.24 — bulb face takes the theme's tone
     const fix = new THREE.Mesh(ambFixGeo, fixMat);
     fix.position.set(px, WH-0.04, pz);
     worldGroup.add(fix);
@@ -852,7 +978,7 @@ function setupAmbientLights(){
     glow.rotation.x = Math.PI/2;
     glow.position.set(px, WH-0.08, pz);
     worldGroup.add(glow);
-    const light = new THREE.PointLight(0xffd9a6, 12 + Math.random()*4, 18, 1.3);   // v3.18 — warm bulb tone; v3.17 — physical-units scale: at the 4.8m drop to the floor this is ~1.8 effective, not 0.19. a real pool, still a nightlight
+    const light = new THREE.PointLight(THEME.ambLamp, 12 + Math.random()*4, 18, 1.3);   // v3.24 — theme tone; v3.17 — physical-units scale: at the 4.8m drop to the floor this is ~1.8 effective, not 0.19. a real pool, still a nightlight
     light.position.set(px, WH-0.35, pz);
     worldGroup.add(light);
     ambLights.push({light, base:light.intensity, phase:Math.random()*Math.PI*2, dipT:0});
@@ -868,6 +994,63 @@ function structBox(g, w,h,d, ox,oy,oz, ry=0, rz=0){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(texWall));
   m.position.set(ox,oy,oz); m.rotation.y=ry; m.rotation.z=rz;
   g.add(m); return m;
+}
+const boneMat = new THREE.MeshLambertMaterial({color:0xcfc8b0}); ps1ify(boneMat);   // v3.24 — chapel bone
+function structBoxMat(g, material, w,h,d, ox,oy,oz, ry=0, rz=0){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), material);
+  m.position.set(ox,oy,oz); m.rotation.y=ry; m.rotation.z=rz;
+  g.add(m); return m;
+}
+// v3.24 — one accent architecture per theme, mixed into the generic ruins
+function buildAccent(g, accent){
+  if(accent==='pipes'){
+    // standing pipes with a crossbar — drowned service work, half-buried
+    const n = 2+((Math.random()*2)|0);
+    for(let i=0;i<n;i++){
+      const px = (i-(n-1)/2)*rand(0.9,1.3), ph = rand(1.6,3.0);
+      structBox(g, 0.18, ph, 0.18, px, ph/2, rand(-0.3,0.3));
+      structBox(g, 0.3, rand(0.2,0.4), 0.3, px, rand(0.1,0.35), rand(-0.3,0.3));
+    }
+    structBox(g, (n-1)*1.1+0.6, 0.16, 0.16, 0, rand(2.2,2.8), 0);
+  } else if(accent==='crates'){
+    // furnace crates, stacked like someone was loading a furnace that never lit
+    const spots = [[0,0],[-1.1,0.4],[1.05,-0.35],[0.2,1.1]];
+    const n = 2+((Math.random()*3)|0);
+    for(let i=0;i<n && i<spots.length;i++){
+      const s = rand(0.7,1.2);
+      structBox(g, s, s, s, spots[i][0], s/2, spots[i][1], rand(-0.06,0.06), rand(-0.06,0.06));
+      if(i===0) structBox(g, s*0.8, s*0.8, s*0.8, spots[i][0]+rand(-0.2,0.2), s + s*0.4, spots[i][1]+rand(-0.2,0.2), rand(-0.1,0.1), rand(-0.1,0.1));
+    }
+  } else if(accent==='bone'){
+    // chapel: tall bone-white pillars, one of them leaning like a congregation
+    const n = 3+((Math.random()*2)|0);
+    for(let i=0;i<n;i++){
+      const hh = rand(2.4, WH+0.6);
+      structBoxMat(g, boneMat, 0.34, hh, 0.34, (i-(n-1)/2)*rand(0.9,1.2), hh/2-0.1, rand(-0.2,0.2), 0, i===n-1 ? rand(-0.12,-0.06) : rand(-0.02,0.02));
+      structBoxMat(g, boneMat, 0.5, 0.18, 0.5, (i-(n-1)/2)*1.0, hh-0.05, 0);   // broken capital
+    }
+  } else if(accent==='ember'){
+    // scorched slab, half-buried, with a blackened frame around it
+    structBox(g, rand(1.2,1.9), rand(0.25,0.5), rand(1.0,1.5), 0, 0.15, 0, rand(-0.04,0.04), rand(-0.04,0.04));
+    structBox(g, rand(0.8,1.2), rand(1.2,2.2), 0.24, rand(-1.2,1.2), 0.7, rand(-1.2,1.2), rand(0,1), rand(-0.25,0.25));
+  } else if(accent==='drip'){
+    // a slab hanging from the ceiling, streaked — something heavy was stored here
+    const top = rand(2.4,3.2), sw = rand(1.0,1.6);
+    structBox(g, 0.08, WH-top, 0.08, 0, (WH+top)/2, 0);   // chain
+    structBox(g, sw, 0.22, rand(0.7,1.1), 0, top, 0, rand(-0.05,0.05), rand(-0.05,0.05));
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(rand(1.2,2.0), rand(1.2,2.0)),
+      new THREE.MeshBasicMaterial({color:0x4a0a0a, transparent:true, opacity:0.7, depthWrite:false}));
+    ps1ify(pool.material);
+    pool.rotation.x = -Math.PI/2; pool.position.set(0, 0.02, 0);
+    g.add(pool);
+  } else {
+    // ribs (brutalist) — the original cage
+    const m = 3+((Math.random()*3)|0);
+    for(let s=0;s<m;s++){
+      const hh = rand(1.2,3.4);
+      structBox(g, 0.28, hh, 0.28, (s-(m-1)/2)*rand(0.7,1.15), hh/2, rand(-0.3,0.3), 0, rand(-0.2,0.2));
+    }
+  }
 }
 function setupStructures(){
   structs.forEach(s=>worldGroup&&worldGroup.remove(s));
@@ -888,7 +1071,7 @@ function setupStructures(){
     const g = new THREE.Group();
     g.position.set(cellX(x)+rand(-1.2,1.2), 0, cellZ(z)+rand(-1.2,1.2));
     g.rotation.y = rand(0, Math.PI*2);
-    const kind = (Math.random()*4)|0;
+    const kind = Math.random() < 0.4 ? 4 : (Math.random()*4)|0;   // v3.24 — 40% theme accent architecture
     if(kind===0){
       // a broken pillar — stacked segments, each one a little more wrong than the last
       let h=0; const segs = 2+((Math.random()*3)|0);
@@ -906,13 +1089,16 @@ function setupStructures(){
       const m = 4+((Math.random()*5)|0);
       for(let s=0;s<m;s++)
         structBox(g, rand(0.2,0.7), rand(0.12,0.42), rand(0.2,0.7), rand(-1.1,1.1), rand(0.06,0.22), rand(-1.1,1.1), rand(0,3), rand(-0.3,0.3));
-    } else {
+    } else if(kind===3){
       // ribs — a row of broken columns, spaced like something's cage
       const m = 3+((Math.random()*3)|0);
       for(let s=0;s<m;s++){
         const hh = rand(1.2,3.4);
         structBox(g, 0.28, hh, 0.28, (s-(m-1)/2)*rand(0.7,1.15), hh/2, rand(-0.3,0.3), 0, rand(-0.2,0.2));
       }
+    } else {
+      // v3.24 — theme accent architecture: the floor's own wrong idea of building
+      buildAccent(g, THEME.accent);
     }
     worldGroup.add(g);
     structs.push(g);
@@ -1257,7 +1443,7 @@ function toggleDebug(){
     if(dbgGroup) dbgGroup.visible = false;
     if(dbgPanel) dbgPanel.style.display = 'none';
     if(dbgLight) scene.remove(dbgLight);          // full light off
-    scene.fog = new THREE.Fog(0x0b0b11, 4.5, 40);   // restore
+    scene.fog = new THREE.Fog(THEME.fog, THEME.fogNear, THEME.fogFar);   // restore — theme's fog, not the depth-1 default
     // switch wireframe back off on everything (world + figures)
     const clearwf = m => { if(m && 'wireframe' in m) m.wireframe = false; };
     if(worldGroup) worldGroup.traverse(o=>{ if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(clearwf); });
@@ -2952,6 +3138,7 @@ function nextLevel(){
   player.x = cellX(1); player.z = cellZ(1); player.yaw = spawnYaw(); player.pitch = 0;
   updateHUD();
   document.getElementById('luN').textContent = level;
+  document.getElementById('luSub').textContent = THEMES[(level - 1) % THEMES.length].name;
   // v3.14 — the card is raised at the door and waits for the GO DOWN button;
   // no auto-hide timer, no auto-advance.
 }
@@ -4226,8 +4413,8 @@ function update(dt, t){
     // fading out by 9m), so the whole environment gets a slight ambient glow
     // instead of a hot spot
     const ambLift = 1 + 0.40 * clamp(1 - nearestLamp/9, 0, 1);
-    hemi.intensity = HEMI_BASE * lightScale * ambLift;
-    amb.intensity  = AMB_BASE  * lightScale * ambLift;
+    hemi.intensity = hemiBaseI * lightScale * ambLift;
+    amb.intensity  = ambBaseI  * lightScale * ambLift;
     // ----- the pistol (v2) -----
     if(gun && !gun.userData.taken){
       gun.rotation.y += dt*0.8;
@@ -4281,6 +4468,7 @@ function update(dt, t){
       A.droneSet(0); A.pursuitSet(0); A.bellowStop(0.3);   // v3.22 — the frozen floor is quiet
       document.exitPointerLock && document.exitPointerLock();
       document.getElementById('luN').textContent = level + 1;
+      document.getElementById('luSub').textContent = THEMES[level % THEMES.length].name;   // v3.24 — name the place you're about to enter
       show('levelup');
       return;
     }
