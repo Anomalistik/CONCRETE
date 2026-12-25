@@ -4666,14 +4666,20 @@ function update(dt, t){
         // the moment it's out of view (or the window closes), it's gone — see relocateShotFigure.
         fig.fleeT -= dt;
         fig.dripT -= dt;
+        // flee along the maze path away from you — step to the neighbour with
+        // the LARGEST BFS distance from the player (the hunt's flow field,
+        // inverted). Euclidean "farthest neighbour" walked into dead ends and
+        // chased you through corridors; maze distance never does.
         let bx=-1, bz=-1, bd=-Infinity;
+        const fx0=Math.floor(f.x/C), fz0=Math.floor(f.z/C);
         [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{
-          const nx=Math.floor(f.x/C)+dx, nz=Math.floor(f.z/C)+dz;
+          const nx=fx0+dx, nz=fz0+dz;
           if(nx>=0&&nx<GW&&nz>=0&&nz<GH && grid[nx][nz]===0){
-            const ddx=cellX(nx)-p.x, ddz=cellZ(nz)-p.z;
-            let s = -(ddx*ddx + ddz*ddz);                         // maximise distance from you
+            const dv = playerField ? playerField[nx][nz] : -1;
+            if(dv === -1) return;
+            let s = dv;                                           // maximise maze distance from you
             const cq = new THREE.Vector3(cellX(nx), 0, cellZ(nz));
-            if(!lineOfSight(p, cq)) s += 1e6;                     // …but first: out of your sight
+            if(!lineOfSight(p, cq)) s += 0.5;                     // tiebreak: prefer breaking your sight
             if(s > bd){ bd=s; bx=nx; bz=nz; }
           }
         });
