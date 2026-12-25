@@ -125,6 +125,7 @@
         <button id="dbgGun" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">SPAWN PISTOL</button>
         <button id="dbgHunt" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">TRIGGER HUNT</button>
         <button id="dbgLightReset" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #45413a;color:#6f6a5e;cursor:pointer;">RESET LIGHTS</button>
+        <button id="dbgNext" style="font:12px ui-monospace,'Courier New',monospace;letter-spacing:4px;padding:9px 22px;background:none;border:1px solid #8a857a;color:#d8d2c2;cursor:pointer;">NEXT DEPTH</button>
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
         AMBIENT
@@ -3896,6 +3897,15 @@ document.getElementById('dbgOpenPause').addEventListener('click', e=>{ e.stopPro
 document.getElementById('dbgBack').addEventListener('click', e=>{ e.stopPropagation(); show('pause'); });
 document.getElementById('dbgGun').addEventListener('click', e=>{ e.stopPropagation(); dbgSpawnGun(); });
 document.getElementById('dbgHunt').addEventListener('click', e=>{ e.stopPropagation(); dbgHunt(); });
+document.getElementById('dbgNext').addEventListener('click', e=>{
+  e.stopPropagation();
+  A.resumeAll();
+  nextLevel();                       // same rebuild as the stair head — no card, straight down
+  state='playing';
+  show(null);
+  if(fsPref && !fsOn()) setFullscreen(true);
+  grabMouse();   // v3.13 — with the watchdog: if the cage never closes, the fallback takes the wheel
+});
 const dbgAmbEl = document.getElementById('dbgAmb'), dbgConeEl = document.getElementById('dbgCone'), dbgFlEl = document.getElementById('dbgFl');
 const dbgAmbV = document.getElementById('dbgAmbV'), dbgConeV = document.getElementById('dbgConeV'), dbgFlV = document.getElementById('dbgFlV');
 dbgAmbEl.addEventListener('input', ()=>{ lightScale = dbgAmbEl.value/100; applyLightScale(); dbgAmbV.textContent = dbgAmbEl.value+'%'; });
