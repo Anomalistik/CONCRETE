@@ -79,7 +79,6 @@ Debug events (force any sanity event while playing):
 ## Tech notes
 
 - The entire game is one `index.html` (~4,950 lines) plus a bundled `three.min.js` (three.js r160, UMD build — required so the game runs from `file://` with no server)
-- No external assets and no network fetches at all: geometry, textures, and all sound are generated at runtime; every binary asset is embedded as a data URI — the title font ("About Dead" by Paula Baptista & Bruno Breda, 100% free license, subset to woff2), the four hallucination faces (posterized to PS1-style 8-bit PNG), and the bellow loop (WAV) — so the game runs fully offline from `file://`
 - No build step, no dependencies, no frameworks
 
 ## Repo layout
