@@ -3032,6 +3032,8 @@ function startGame(){
   A.resumeAll();                    // v3.2 — undo any end-screen fade; the room comes back
   genMaze();
   level = 1;                        // v3.9 — a new run always starts on floor one
+  try{ const d = parseInt(new URLSearchParams(location.search).get('depth'), 10);   // ?depth=N — jump straight into a depth (debug / testing)
+    if(d >= 2 && d <= 999) level = d; }catch(e){}
   shardsGot=0; doorOpen=false; pillsHeld=0;   // v3.9 — fresh floor, and empty pockets
   runStats = { shots:0, hits:0, pills:0, wounded:0, shards:0 };   // v3.20 — fresh tallies
   spawnPack(); faceMesh.visible=false; scaring=0;
