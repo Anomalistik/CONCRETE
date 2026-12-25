@@ -410,11 +410,12 @@ function makeConcrete(seed, base, blotch, dark, blood=0, tint=[0,0,2], px=128, p
   return t;
 }
 // one unique texture sized for one real surface (wM × hM metres) — never tiles
-function concreteFor(spec, wM, hM){
+function concreteFor(spec, wM, hM, baseOverride){
   const px = clamp(Math.round(wM*12), 128, 1024);
   const py = clamp(Math.round(hM*12), 128, 1024);
   const seed = (Math.random()*1e9)>>>0;
-  const base = clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
+  const base = baseOverride != null ? baseOverride
+    : clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
   const blotch = Math.max(2, spec.blotch + ((rand(-3,4))|0));
   const blood = Math.max(0, Math.round(spec.blood * rand(0.35, 1.6)));   // some surfaces cleaner, some a massacre
   return makeConcrete(seed, base, blotch, true, blood, spec.tint, px, py, px/(4*wM));
@@ -560,7 +561,9 @@ function beamLines(){
 // v3.6 — per-floor concrete: fresh seed + a shifted base tone + varied staining every descent.
 // v3.24 — the base tone, blotch, tint and blood now come from the level theme,
 // so each depth is its own material, not just a re-roll of the same grey.
+let wallBase = 120;   // one wall tone per level — per-surface base jitter made runs seam visibly
 function retintWorldTextures(){
+  wallBase = clamp(THEME.wall.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
   // floor & ceiling are single planes — one unique texture each, sized for the
   // whole slab, repeat 1,1 (walls get their own via freshWallMat/wallMatFor)
   const nf = concreteFor(THEME.floor, GW*C, GH*C);
@@ -572,10 +575,11 @@ function retintWorldTextures(){
   matFloor.needsUpdate = true; matCeil.needsUpdate = true;
 }
 // v3.24+ — every wall surface gets a fresh concrete texture sized for that
-// surface (own seed, tone jitter, staining, and — on blooded themes — its own
-// blood load), spanning the face once at repeat 1,1 so nothing ever tiles.
+// surface (own seed, staining, and — on blooded themes — its own blood load),
+// all on one shared level tone (wallBase) so runs blend seamlessly. Faces
+// span the texture once at repeat 1,1 so nothing ever tiles.
 function freshWallMat(sx, sy, sz){
-  const t = concreteFor(THEME.wall, Math.max(sx, sz), sy);
+  const t = concreteFor(THEME.wall, Math.max(sx, sz), sy, wallBase);   // shared tone, own stains/blood
   const m = mat(t);
   m.userData.owned = true;   // dispose with the worldGroup on rebuild
   return m;
