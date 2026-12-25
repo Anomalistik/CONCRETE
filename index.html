@@ -557,6 +557,26 @@ function retintWorldTextures(){
   matFloor.map = nf; matWall.map = nw; matCeil.map = nc;
   matFloor.needsUpdate = true; matWall.needsUpdate = true; matCeil.needsUpdate = true;
 }
+// v3.24+ — every wall surface gets a fresh concrete texture (own seed, tone
+// jitter, staining, and — on blooded themes — its own blood load), so no two
+// runs, beams, monoliths, or structures ever repeat a pattern. Density-scaled
+// repeat keeps the detail human-sized on long runs instead of stretching one
+// texture 2x over 64m.
+function freshWallMat(sx, sy, sz){
+  const spec = THEME.wall;
+  const seed = (Math.random()*1e9)>>>0;
+  const base = clamp(spec.base - 6*themeCycle() + rand(-16,16), 36, 170)|0;
+  const blotch = Math.max(2, spec.blotch + ((rand(-3,4))|0));
+  const blood = Math.max(0, Math.round(spec.blood * rand(0.35, 1.6)));   // some runs cleaner, some a massacre
+  const t = makeConcrete(seed, base, blotch, true, blood, spec.tint);
+  t.repeat.set(clamp(Math.round(Math.max(sx, sz)/4), 1, 16), clamp(Math.round(sy/4), 1, 4));
+  const m = mat(t);
+  m.userData.owned = true;   // dispose with the worldGroup on rebuild
+  return m;
+}
+function wallMatFor(sx, sy, sz){
+  return freshWallMat(sx, sy, sz);
+}
 
 // rare blood — 0–2 small splats on random wall faces, unlit so they read faint in the dark
 function placeBloodDecals(){
@@ -696,28 +716,41 @@ function bfsDist(sx,sz){
 const cellX = x => (x+0.5)*C, cellZ = z => (z+0.5)*C;
 
 function buildWorld(){
-  if(worldGroup){ scene.remove(worldGroup); worldGroup=null; }
+  if(worldGroup){   // dispose only per-build owned resources; shared geos/mats survive
+    worldGroup.traverse(o=>{
+      if(o.geometry && o.geometry.userData.owned) o.geometry.dispose();
+      if(o.material){
+        (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
+          if(m.userData && m.userData.owned){ if(m.map) m.map.dispose(); m.dispose(); }
+        });
+      }
+    });
+    scene.remove(worldGroup); worldGroup=null;
+  }
   worldGroup = new THREE.Group(); scene.add(worldGroup);
   applyTheme();                                // v3.24 — fog, lights, flash, door for this depth
   retintWorldTextures();                       // v3.6 — fresh concrete for this descent
   // floor & ceiling
   const fw = GW*C, fh = GH*C;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(fw,fh), matFloor);
+  floor.geometry.userData.owned = true;
   floor.rotation.x = -Math.PI/2; floor.position.set(fw/2,0,fh/2);
   worldGroup.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(fw,fh), matCeil);
+  ceil.geometry.userData.owned = true;
   ceil.rotation.x = Math.PI/2; ceil.position.set(fw/2,WH,fh/2);
   worldGroup.add(ceil);
   // beams — rhythm and mass come from the theme (depth 1 is the original grid)
-  const beamMat = mat(texWall);
   const lines = beamLines(), B = THEME.beams;
   for(const z of lines.z){
-    const b = new THREE.Mesh(new THREE.BoxGeometry(fw, B.h, B.d), beamMat);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(fw, B.h, B.d), wallMatFor(fw, B.h, B.d));
+    b.geometry.userData.owned = true;
     b.position.set(fw/2, WH - B.h/2, cellZ(z));
     worldGroup.add(b);
   }
   for(const x of lines.x){
-    const b = new THREE.Mesh(new THREE.BoxGeometry(B.d, B.h, fh), beamMat);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(B.d, B.h, fh), wallMatFor(B.d, B.h, fh));
+    b.geometry.userData.owned = true;
     b.position.set(cellX(x), WH - B.h/2, fh/2);
     worldGroup.add(b);
   }
@@ -763,7 +796,8 @@ function buildWorld(){
   // walls: run-length merge per column
   const s = C*0.999;
   const addBox = (cx,cy,cz, sx,sy,sz)=>{
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), matWall);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), wallMatFor(sx,sy,sz));
+    m.geometry.userData.owned = true;
     m.position.set(cx,cy,cz); worldGroup.add(m); return m;
   };
   for(let x=0;x<GW;x++){
@@ -1003,7 +1037,8 @@ function setupAmbientLights(){
 // so they never block a path — they just make every descent feel rebuilt.
 let structs = [];
 function structBox(g, w,h,d, ox,oy,oz, ry=0, rz=0){
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(texWall));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), wallMatFor(w,h,d));
+  m.geometry.userData.owned = true;
   m.position.set(ox,oy,oz); m.rotation.y=ry; m.rotation.z=rz;
   g.add(m); return m;
 }
